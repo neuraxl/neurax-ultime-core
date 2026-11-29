@@ -55,7 +55,7 @@ jobs:
           cache: pip
           cache-dependency-path: api/requirements.txt
       - name: Install API dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-dev.txt
       - name: Run API and security tests
         run: pytest -q
 
