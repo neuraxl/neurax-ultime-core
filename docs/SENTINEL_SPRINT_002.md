@@ -15,13 +15,14 @@ A responsive French-language, read-only dashboard served by Nginx in Docker. Ngi
 3. Set `SENTINEL_INGESTION_TOKEN` to a long random secret. Never commit it.
 4. Run `docker compose up --build -d`.
 5. Open `http://localhost:3000`.
-6. Paste the same token into the dashboard access field.
+6. Paste the read-only `SENTINEL_READ_TOKEN` into the dashboard access field. Producers use the separate ingestion token.
 
 The dashboard refreshes every 15 seconds and displays API readiness, event counters, the six-module registry, severity/module-filtered events and backend connector states.
 
 ## Security boundaries
 - Dashboard is read-only. It exposes no host commands, firewall changes, shutdowns, account changes or destructive actions.
-- The token is held in page memory only; it is not stored in localStorage, sessionStorage or cookies.
+- Dashboard reads use a dedicated `SENTINEL_READ_TOKEN`; event ingestion uses `SENTINEL_INGESTION_TOKEN`. They must be different secrets.
+- The dashboard token is held in page memory only; it is not stored in localStorage, sessionStorage or cookies.
 - PostgreSQL and Redis remain private to the Compose network.
 - Connector status comes from the API. Prometheus, Wazuh, Grafana and AI providers remain not configured until real adapters and health checks exist.
 - Module cards describe the software registry, not proof of live monitoring.
