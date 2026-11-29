@@ -47,3 +47,18 @@ Before enabling commercial workflows, implement and test:
 ## Security notice
 
 This Compose configuration is for local development only. Do not deploy publicly with example credentials. Production requires user authentication, TLS, secret rotation, network policy, backups, migrations, monitoring, rate limiting and independent security review. External AI and monitoring providers are not claimed to be connected until real adapters and health checks are implemented.
+
+
+## LÉVIATHAN SENTINEL Ω — complete prototype
+
+See [prototype architecture, endpoints and sequential test plan](docs/SENTINEL_PROTOTYPE.md) and [backup operations](docs/BACKUP_OPERATIONS.md).
+
+- Docker Compose stack: FastAPI, PostgreSQL, Redis, MQTT, Nginx dashboard and Prometheus.
+- Independent ingestion, dashboard-read and human-approval secrets.
+- Server telemetry adapters for Windows Exporter and node-exporter.
+- Data Guard SHA-256 backup manifest verification and Windows PowerShell backup script.
+- Human approval register records decisions only; it never executes infrastructure commands.
+- Provider-neutral deterministic rule engine; no external AI provider is falsely represented as connected.
+- Automated API tests and Compose validation in GitHub Actions.
+
+This is a development prototype. Verify the GitHub Actions checks and perform the documented local Docker tests before production use.
