@@ -16,22 +16,23 @@ The Sentinel dashboard is served independently and reverse-proxies API requests 
 
 1. Copy `.env.example` to `.env`.
 2. Replace `POSTGRES_PASSWORD` with a strong local secret.
-3. Set `SENTINEL_INGESTION_TOKEN` and `SENTINEL_READ_TOKEN` to two different long random secrets.
-4. Start the stack: `docker compose up --build -d`.
-5. Open `http://localhost:3000`.
-6. Check API liveness at `http://localhost:3000/health/live`.
-7. Check dependencies at `http://localhost:3000/health/ready`.
-8. Open API documentation at `http://localhost:3000/docs`.
+3. Set `SENTINEL_INGESTION_TOKEN`, `SENTINEL_READ_TOKEN` and `SENTINEL_APPROVAL_TOKEN` to three different long random secrets.
+4. Validate the configuration: `docker compose config --quiet`.
+5. Build and start the stack: `docker compose up --build -d`.
+6. Open `http://localhost:3000`.
+7. Check API liveness at `http://localhost:3000/health/live`.
+8. Check dependencies at `http://localhost:3000/health/ready`.
+9. Open API documentation at `http://localhost:3000/docs`.
 
 Protected dashboard views require the read-only `SENTINEL_READ_TOKEN`. Event-producing agents use the separate `SENTINEL_INGESTION_TOKEN`. Both use the `X-Sentinel-Token` header and must never be the same. The dashboard token is held in page memory only.
 
-Default host ports: dashboard 3000, MQTT 1883, API 8000. PostgreSQL and Redis are internal to the Compose network and are not published to the host.
+Default host ports: dashboard 3000, MQTT 1883, API 8000 and Prometheus 9090 (localhost only). PostgreSQL and Redis are internal to the Compose network and are not published to the host.
 
 ## LÉVIATHAN SENTINEL Ω
 
 Sprint 001 adds the Sentinel event API and PostgreSQL event ledger. Sprint 002 adds the Docker-native read-only dashboard with module registry, event filters, overview counters and connector status.
 
-See [Sprint 001](docs/SENTINEL_SPRINT_001.md) and [Sprint 002](docs/SENTINEL_SPRINT_002.md).
+See [Sprint 001](docs/SENTINEL_SPRINT_001.md), [Sprint 002](docs/SENTINEL_SPRINT_002.md) and [Complete prototype](docs/SENTINEL_PROTOTYPE.md).
 
 ## EMOTION FACTORY
 
