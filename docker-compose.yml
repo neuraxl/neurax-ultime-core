@@ -62,7 +62,7 @@ services:
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
-      - sentinel_backups:/backups:ro
+      - ./backups:/backups:ro
 
   dashboard:
     build:
@@ -89,9 +89,10 @@ services:
       - sentinel_prometheus_data:/prometheus
     ports:
       - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
 volumes:
   unx2_postgres_data:
   unx2_redis_data:
   sentinel_prometheus_data:
-  sentinel_backups:
