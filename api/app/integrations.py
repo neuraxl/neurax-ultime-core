@@ -104,7 +104,7 @@ async def data_guard_status(request: Request) -> dict[str, Any]:
     path = Path(manifest_path)
     if path.is_file():
         try:
-            manifest = json.loads(path.read_text(encoding="utf-8"))
+            manifest = json.loads(path.read_text(encoding="utf-8-sig"))
             filename, expected = manifest["file"], manifest["sha256"]
             backup_file = (path.parent / filename).resolve()
             if path.parent.resolve() not in backup_file.parents:
