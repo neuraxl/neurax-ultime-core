@@ -22,7 +22,7 @@ Add a secure, additive event-ingestion foundation to the existing UNX2 FastAPI s
 - `GET /api/v1/sentinel/events?module=server-watch&severity=high&limit=50`
 - `GET /api/v1/sentinel/overview`
 
-All `/api/v1/sentinel/*` routes require `X-Sentinel-Token`. Set a long, random `SENTINEL_INGESTION_TOKEN` in the backend environment. If it is absent, Sentinel endpoints fail closed with HTTP 503. Never commit the token.
+The POST `/api/v1/sentinel/events` route requires `X-Sentinel-Token` using `SENTINEL_INGESTION_TOKEN`. GET routes require the same header using a separate `SENTINEL_READ_TOKEN`. Configure two distinct long random secrets. If the relevant secret is absent, that access mode fails closed with HTTP 503. Never commit either token.
 
 Example event body:
 
