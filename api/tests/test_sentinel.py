@@ -125,3 +125,35 @@ def test_data_guard_reports_unconfigured_backup_honestly(client):
     assert response.status_code == 200
     assert response.json()["database"] == "connected"
     assert response.json()["backup"]["verified"] is False
+
+
+def test_data_guard_verifies_backup_sha256_manifest(client, tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    backup_file = tmp_path / "sample.dump"
+    backup_file.write_bytes(b"sentinel-test-backup")
+    manifest = {"file": backup_file.name, "sha256": hashlib.sha256(backup_file.read_bytes()).hexdigest()}
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setenv("BACKUP_MANIFEST_PATH", str(manifest_path))
+    response = client.get("/api/v1/sentinel/data-guard/status",
+                          headers={"X-Sentinel-Token": "test-read-secret"})
+    assert response.status_code == 200
+    assert response.json()["backup"]["status"] == "verified"
+    assert response.json()["backup"]["verified"] is True
+
+
+def test_data_guard_detects_backup_checksum_mismatch(client, tmp_path, monkeypatch):
+    import json
+
+    backup_file = tmp_path / "tampered.dump"
+    backup_file.write_bytes(b"tampered-data")
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_text(json.dumps({"file": backup_file.name, "sha256": "0" * 64}), encoding="utf-8")
+    monkeypatch.setenv("BACKUP_MANIFEST_PATH", str(manifest_path))
+    response = client.get("/api/v1/sentinel/data-guard/status",
+                          headers={"X-Sentinel-Token": "test-read-secret"})
+    assert response.status_code == 200
+    assert response.json()["backup"]["status"] == "checksum_mismatch"
+    assert response.json()["backup"]["verified"] is False
