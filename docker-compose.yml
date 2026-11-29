@@ -18,8 +18,22 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-unx2}:${POSTGRES_PASSWORD:-unx2_dev_only}@postgres:5432/${POSTGRES_DB:-unx2}
       REDIS_URL: redis://redis:6379/0
       ENVIRONMENT: ${ENVIRONMENT:-development}
+      SENTINEL_INGESTION_TOKEN: ${SENTINEL_INGESTION_TOKEN:-}
+      SENTINEL_READ_TOKEN: ${SENTINEL_READ_TOKEN:-}
     depends_on:
-      postgres:
+      sentinel-dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: leviathan-sentinel-dashboard
+    restart: unless-stopped
+    ports:
+      - "${SENTINEL_DASHBOARD_PORT:-3000}:8080"
+    depends_on:
+      api:
+        condition: service_started
+
+  postgres:
         condition: service_healthy
       redis:
         condition: service_healthy

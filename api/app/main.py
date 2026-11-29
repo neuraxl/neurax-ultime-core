@@ -7,6 +7,8 @@ from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from .sentinel import ensure_sentinel_schema, router as sentinel_router
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -21,7 +23,9 @@ redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(app: FastAPI):
+    app.state.engine = engine
+    await ensure_sentinel_schema(engine)
     yield
     await engine.dispose()
     await redis_client.aclose()
@@ -29,10 +33,11 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="UNX2 Core API",
-    version="0.1.0",
-    description="Additive API service for UNX2. Existing MQTT broker remains a separate service.",
+    version="0.2.0",
+    description="UNX2 core API with the LÉVIATHAN SENTINEL security and resilience foundation.",
     lifespan=lifespan,
 )
+app.include_router(sentinel_router)
 
 
 @app.get("/health/live", tags=["health"])
@@ -64,6 +69,9 @@ async def readiness() -> dict[str, Any]:
 async def modules() -> dict[str, Any]:
     return {
         "platform": "UNX2",
-        "modules": [{"id": "emotion-factory", "name": "EMOTION FACTORY", "status": "foundation"}],
-        "note": "CRM and commercial actions remain disabled until tenant authentication, authorization, audit logging, and migrations are implemented.",
+        "modules": [
+            {"id": "emotion-factory", "name": "EMOTION FACTORY", "status": "foundation"},
+            {"id": "leviathan-sentinel", "name": "LÉVIATHAN SENTINEL Ω", "status": "foundation"},
+        ],
+        "note": "External providers and privileged operations remain disabled until authentication, authorization, audit logging, and approval policies are implemented.",
     }
