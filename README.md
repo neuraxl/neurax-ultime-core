@@ -16,14 +16,14 @@ The Sentinel dashboard is served independently and reverse-proxies API requests 
 
 1. Copy `.env.example` to `.env`.
 2. Replace `POSTGRES_PASSWORD` with a strong local secret.
-3. Set `SENTINEL_INGESTION_TOKEN` to a long random secret.
+3. Set `SENTINEL_INGESTION_TOKEN` and `SENTINEL_READ_TOKEN` to two different long random secrets.
 4. Start the stack: `docker compose up --build -d`.
 5. Open `http://localhost:3000`.
 6. Check API liveness at `http://localhost:3000/health/live`.
 7. Check dependencies at `http://localhost:3000/health/ready`.
 8. Open API documentation at `http://localhost:3000/docs`.
 
-Protected dashboard views require the Sentinel token configured in the API environment. The token is held in page memory only.
+Protected dashboard views require the read-only `SENTINEL_READ_TOKEN`. Event-producing agents use the separate `SENTINEL_INGESTION_TOKEN`. Both use the `X-Sentinel-Token` header and must never be the same. The dashboard token is held in page memory only.
 
 Default host ports: dashboard 3000, MQTT 1883, API 8000. PostgreSQL and Redis are internal to the Compose network and are not published to the host.
 
