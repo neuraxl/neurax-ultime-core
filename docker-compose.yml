@@ -8,24 +8,6 @@ services:
     ports:
       - "${MQTT_PORT:-1883}:1883"
 
-  api:
-    build:
-      context: ./api
-      dockerfile: Dockerfile
-    container_name: unx2-api
-    restart: unless-stopped
-    environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-unx2}:${POSTGRES_PASSWORD:-unx2_dev_only}@postgres:5432/${POSTGRES_DB:-unx2}
-      REDIS_URL: redis://redis:6379/0
-      ENVIRONMENT: ${ENVIRONMENT:-development}
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    ports:
-      - "${API_PORT:-8000}:8000"
-
   postgres:
     image: postgres:16-alpine
     container_name: unx2-postgres
@@ -33,7 +15,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-unx2}
       POSTGRES_USER: ${POSTGRES_USER:-unx2}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-unx2_dev_only}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - unx2_postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -55,6 +37,62 @@ services:
       timeout: 3s
       retries: 10
 
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    container_name: unx2-api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-unx2}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-unx2}
+      REDIS_URL: redis://redis:6379/0
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      SENTINEL_INGESTION_TOKEN: ${SENTINEL_INGESTION_TOKEN:?Set SENTINEL_INGESTION_TOKEN in .env}
+      SENTINEL_READ_TOKEN: ${SENTINEL_READ_TOKEN:?Set SENTINEL_READ_TOKEN in .env}
+      SENTINEL_APPROVAL_TOKEN: ${SENTINEL_APPROVAL_TOKEN:?Set SENTINEL_APPROVAL_TOKEN in .env}
+      PROMETHEUS_URL: http://prometheus:9090
+      WAZUH_HEALTH_URL: ${WAZUH_HEALTH_URL:-}
+      WAZUH_API_TOKEN: ${WAZUH_API_TOKEN:-}
+      BACKUP_MANIFEST_PATH: /backups/manifest.json
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    volumes:
+      - ./backups:/backups:ro
+
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    container_name: leviathan-sentinel-dashboard
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${SENTINEL_DASHBOARD_PORT:-3000}:8080"
+    depends_on:
+      api:
+        condition: service_started
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: sentinel-prometheus
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - sentinel_prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
 volumes:
   unx2_postgres_data:
   unx2_redis_data:
+  sentinel_prometheus_data:

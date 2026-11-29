@@ -1,0 +1,77 @@
+name: Sentinel prototype CI
+
+on:
+  push:
+    branches:
+      - sentinel-prototype-complete
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: unx2
+          POSTGRES_USER: unx2
+          POSTGRES_PASSWORD: ci-postgres-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U unx2 -d unx2"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: api
+    env:
+      DATABASE_URL: postgresql+psycopg://unx2:ci-postgres-password@localhost:5432/unx2
+      REDIS_URL: redis://localhost:6379/0
+      SENTINEL_INGESTION_TOKEN: test-ingestion-secret
+      SENTINEL_READ_TOKEN: test-read-secret
+      SENTINEL_APPROVAL_TOKEN: test-approval-secret
+      PROMETHEUS_URL: http://127.0.0.1:19090
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: api/requirements.txt
+      - name: Install API dependencies
+        run: pip install -r requirements-dev.txt
+      - name: Run API and security tests
+        run: pytest -q
+
+  compose-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create CI-only environment file
+        run: |
+          cat > .env <<'EOF'
+          POSTGRES_PASSWORD=ci-only-not-for-production
+          SENTINEL_INGESTION_TOKEN=ci-ingestion-secret
+          SENTINEL_READ_TOKEN=ci-read-secret
+          SENTINEL_APPROVAL_TOKEN=ci-approval-secret
+          EOF
+      - name: Validate Docker Compose model
+        run: docker compose config --quiet
+      - name: Build application containers
+        run: docker compose build api dashboard mqtt

@@ -1,0 +1,6 @@
+# Local secrets and generated database backups
+.env
+.env.*
+!.env.example
+/backups/*
+!/backups/.gitkeep
