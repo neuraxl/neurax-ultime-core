@@ -33,17 +33,27 @@ class SentinelEventIn(BaseModel):
     occurred_at: datetime | None = None
 
 
-async def require_sentinel_token(
-    x_sentinel_token: str | None = Header(default=None, alias="X-Sentinel-Token"),
-) -> None:
-    expected = os.getenv("SENTINEL_INGESTION_TOKEN", "")
+async def _validate_sentinel_token(provided: str | None, setting: str, purpose: str) -> None:
+    expected = os.getenv(setting, "")
     if not expected:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Sentinel ingestion is disabled: configure SENTINEL_INGESTION_TOKEN.",
+            detail=f"Sentinel {purpose} access is disabled: configure {setting}.",
         )
-    if not x_sentinel_token or not hmac.compare_digest(x_sentinel_token, expected):
+    if not provided or not hmac.compare_digest(provided, expected):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid Sentinel token.")
+
+
+async def require_sentinel_token(
+    x_sentinel_token: str | None = Header(default=None, alias="X-Sentinel-Token"),
+) -> None:
+    await _validate_sentinel_token(x_sentinel_token, "SENTINEL_INGESTION_TOKEN", "ingestion")
+
+
+async def require_sentinel_read_token(
+    x_sentinel_token: str | None = Header(default=None, alias="X-Sentinel-Token"),
+) -> None:
+    await _validate_sentinel_token(x_sentinel_token, "SENTINEL_READ_TOKEN", "read")
 
 
 async def ensure_sentinel_schema(engine: Any) -> None:
@@ -71,7 +81,7 @@ async def ensure_sentinel_schema(engine: Any) -> None:
         """))
 
 
-@router.get("/modules", dependencies=[Depends(require_sentinel_token)])
+@router.get("/modules", dependencies=[Depends(require_sentinel_read_token)])
 async def get_modules() -> dict[str, Any]:
     return {"platform": "LÉVIATHAN SENTINEL Ω", "modules": MODULES}
 
@@ -105,7 +115,7 @@ async def ingest_event(payload: SentinelEventIn, request: Request) -> dict[str, 
     return {"accepted": True, "event_id": str(event_id), "status": "recorded"}
 
 
-@router.get("/events", dependencies=[Depends(require_sentinel_token)])
+@router.get("/events", dependencies=[Depends(require_sentinel_read_token)])
 async def list_events(
     request: Request,
     module: str | None = Query(default=None, max_length=64),
@@ -148,7 +158,7 @@ async def list_events(
     }
 
 
-@router.get("/overview", dependencies=[Depends(require_sentinel_token)])
+@router.get("/overview", dependencies=[Depends(require_sentinel_read_token)])
 async def overview(request: Request) -> dict[str, Any]:
     async with request.app.state.engine.connect() as connection:
         total = await connection.execute(text("SELECT COUNT(*) FROM sentinel_events"))
