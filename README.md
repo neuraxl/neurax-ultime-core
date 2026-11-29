@@ -6,21 +6,32 @@ Core services for the NeuraX / UNX2 ecosystem.
 
 - **MQTT broker:** existing Aedes broker, retained as an independent service on port 1883.
 - **UNX2 API:** additive FastAPI service on port 8000.
+- **LÉVIATHAN SENTINEL Control Center:** Docker-native Nginx dashboard on port 3000.
 - **PostgreSQL 16:** persistent relational data service.
 - **Redis 7:** cache and coordination service.
 
-The new API and data services are added alongside MQTT. The existing Node.js broker entry point remains `server/broker.js`.
+The Sentinel dashboard is served independently and reverse-proxies API requests over the private Compose network. The existing Node.js broker entry point remains `server/broker.js`.
 
 ## Local development
 
 1. Copy `.env.example` to `.env`.
 2. Replace `POSTGRES_PASSWORD` with a strong local secret.
-3. Start the stack with Docker Compose: `docker compose up --build`.
-4. Check API liveness at `http://localhost:8000/health/live`.
-5. Check dependencies at `http://localhost:8000/health/ready`.
-6. Open API documentation at `http://localhost:8000/docs`.
+3. Set `SENTINEL_INGESTION_TOKEN` to a long random secret.
+4. Start the stack: `docker compose up --build -d`.
+5. Open `http://localhost:3000`.
+6. Check API liveness at `http://localhost:3000/health/live`.
+7. Check dependencies at `http://localhost:3000/health/ready`.
+8. Open API documentation at `http://localhost:3000/docs`.
 
-Default ports: MQTT 1883, API 8000. PostgreSQL and Redis are internal to the Compose network and are not published to the host.
+Protected dashboard views require the Sentinel token configured in the API environment. The token is held in page memory only.
+
+Default host ports: dashboard 3000, MQTT 1883, API 8000. PostgreSQL and Redis are internal to the Compose network and are not published to the host.
+
+## LÉVIATHAN SENTINEL Ω
+
+Sprint 001 adds the Sentinel event API and PostgreSQL event ledger. Sprint 002 adds the Docker-native read-only dashboard with module registry, event filters, overview counters and connector status.
+
+See [Sprint 001](docs/SENTINEL_SPRINT_001.md) and [Sprint 002](docs/SENTINEL_SPRINT_002.md).
 
 ## EMOTION FACTORY
 
@@ -35,4 +46,4 @@ Before enabling commercial workflows, implement and test:
 
 ## Security notice
 
-This Compose configuration is for local development only. Do not deploy with example credentials or expose the API publicly until production secrets, authentication, TLS, network policy, backups, migrations, and monitoring are configured. No external AI, email, CRM, payment, or creative provider is claimed to be connected.
+This Compose configuration is for local development only. Do not deploy publicly with example credentials. Production requires user authentication, TLS, secret rotation, network policy, backups, migrations, monitoring, rate limiting and independent security review. External AI and monitoring providers are not claimed to be connected until real adapters and health checks are implemented.
