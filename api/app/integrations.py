@@ -74,7 +74,7 @@ async def server_metrics() -> dict[str, Any]:
         "cpu_percent": '100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m]))) or 100 * (1 - avg(rate(windows_cpu_time_total{mode="idle"}[5m])))',
         "memory_percent": '100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) or 100 * (1 - windows_memory_available_bytes / windows_cs_physical_memory_bytes)',
         "load_1m": "node_load1 or windows_system_processor_queue_length",
-        "host_up": 'up{job=~"node-exporter|windows-exporter"}',
+        "host_up": 'max(up{job=~"node-exporter|windows-exporter"})',
     }
     metrics = {key: _metric_value(await _prom_query(query)) for key, query in queries.items()}
     available = metrics["host_up"] == 1.0
