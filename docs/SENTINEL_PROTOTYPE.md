@@ -48,13 +48,13 @@
 11. Dashboard browser and reverse-proxy smoke tests.
 12. Restart, persistence and recovery tests.
 
-CI runs API integration/security tests against real PostgreSQL and Redis services, validates the Compose model and builds the application containers.
+CI runs API integration/security tests against real PostgreSQL and Redis services, validates the Compose model and builds the application containers. The local Docker startup, physical Windows Exporter, hardware sensors and restore drill still require a run on the target PC.
 
 ## Important limitations
-- Prometheus is included; host CPU/RAM metrics require a real host exporter. On Windows, install/configure Prometheus Windows Exporter on the Windows host and add its scrape target. No host values are fabricated when the exporter is absent.
+- Prometheus is included and preconfigured to scrape Windows Exporter at host.docker.internal:9182 and node-exporter at host.docker.internal:9100. On Windows, install Prometheus Windows Exporter on the host and permit access from Docker Desktop. No host values are fabricated when the exporter is absent.
 - Power/cooling values require hardware telemetry exposed as Prometheus series (e.g. hwmon); otherwise the API reports sensors_not_available.
 - Wazuh remains optional and is only marked connected after a configured health URL and bearer token pass a real HTTP check.
-- Data Guard verifies a supplied backup manifest and SHA-256 checksum. It does not yet schedule or create database backups.
+- Data Guard verifies a supplied backup manifest and SHA-256 checksum. Create a local backup with `scripts/backup-postgres.ps1`; it does not yet schedule backups automatically.
 - AI Arbiter currently uses transparent deterministic rules; no external AI provider is called.
 - Human approval records decisions only. No infrastructure command is executed.
 - This is a development prototype, not a production-certified security platform. Production requires SSO/RBAC, TLS, network segmentation, secrets management, backup/restore drills, alert escalation, rate limits and independent security assessment.
