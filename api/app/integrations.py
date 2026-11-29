@@ -73,7 +73,7 @@ async def server_metrics() -> dict[str, Any]:
     queries = {
         "cpu_percent": '100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])))',
         "memory_percent": '100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)',
-        "load_1m": "node_load1",
+        "load_1m": "node_load1 or windows_system_processor_queue_length",
         "host_up": 'up{job="node-exporter"}',
     }
     metrics = {key: _metric_value(await _prom_query(query)) for key, query in queries.items()}
