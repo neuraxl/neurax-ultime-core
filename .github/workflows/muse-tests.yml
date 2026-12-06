@@ -1,0 +1,25 @@
+name: MUSE Omega tests
+
+on:
+  push:
+    branches:
+      - feat/muse-omega-sprint-003
+  pull_request:
+    branches:
+      - feat/muse-omega-companion
+      - main
+
+jobs:
+  orchestration-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install API dependencies
+        run: python -m pip install -r api/requirements.txt
+      - name: Run MUSE orchestration tests
+        run: python -m unittest discover -s api/tests -v
