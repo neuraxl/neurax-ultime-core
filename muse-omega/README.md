@@ -1,50 +1,60 @@
 # MUSE Ω — UNX2 Personal Digital Companion
 
-Sprint 002 connects the MUSE Ω companion to the existing UNX2 FastAPI service.
+Sprint 003 adds provider-neutral model deliberation, supervised mission orchestration and a browser-rendered 3D humanoid avatar. This is an advanced prototype, not a production autonomous agent.
 
 ## Architecture
 
-- Hybrid inference: local Ollama or a cloud OpenAI-compatible endpoint.
-- Redis-backed conversation history with configurable TTL (7 days by default).
-- Provider credentials remain on the server, never in the web app or Chrome extension.
-- Advanced supervised autonomy: approval requests are recorded and decided through API endpoints.
-- No external action executor is enabled in this sprint.
+- Hybrid inference: local Ollama and cloud OpenAI-compatible endpoints.
+- META-ARBITER: parallel consultation of up to five configured model endpoints, followed by synthesis through the primary UNX2 model.
+- Mission engine: Redis-backed mission records, bounded step lists, autonomous execution for intellectual-only tasks, and human approval gates for external side effects.
+- 3D body: procedural Three.js humanoid with head, torso, limbs, facial details, lighting, orbit/zoom controls and profile customization.
+- Provider credentials remain server-side. Model responses are untrusted input and cannot authorize tools.
+- No external side-effect executor is enabled. An approved external step is marked `approved_not_executed`; it does not send, publish, purchase, delete, deploy or modify anything.
 
-## Start UNX2 locally
+## Start locally
 
 1. Copy `.env.example` to `.env`.
-2. To preview the MUSE web interface, from the repository root run `python -m http.server 4173` and open `http://localhost:4173/muse-omega/`.
-3. Set the MUSE API base URL to `http://localhost:8000` in the interface.
-4. Continue with the database and model setup below.
-5. Set a strong `POSTGRES_PASSWORD`.
-6. For local inference, install Ollama on the host, pull a model, and set `OLLAMA_MODEL` in `.env`. The Docker API reaches the host through `host.docker.internal:11434`.
-7. Optionally configure `AI_BASE_URL`, `AI_MODEL` and `AI_API_KEY` for a cloud OpenAI-compatible provider. Keep these secrets only in `.env`.
-8. Run `docker compose up --build`.
-9. Check `http://localhost:8000/health/ready` and `http://localhost:8000/docs`.
+2. Set a strong `POSTGRES_PASSWORD`.
+3. Configure Ollama (`OLLAMA_BASE_URL`, `OLLAMA_MODEL`) and/or the primary cloud provider (`AI_BASE_URL`, `AI_MODEL`, `AI_API_KEY`).
+4. Optionally configure `MUSE_ARBITER_MODELS` as a JSON array of up to five model endpoints. Example:
+   ```json
+   [
+     {"id":"local-llama","provider":"ollama","base_url":"http://host.docker.internal:11434","model":"llama3.2"},
+     {"id":"cloud-main","provider":"openai-compatible","base_url":"https://api.example.com","model":"model-name","api_key_env":"ARBITER_CLOUD_KEY"}
+   ]
+   ```
+   Put credentials in the named environment variables, never in the JSON or browser.
+5. Run `docker compose up --build`.
+6. Check `http://localhost:8000/health/ready` and `http://localhost:8000/docs`.
+7. From the repository root run `python -m http.server 4173`; open `http://localhost:4173/muse-omega/`.
 
-If neither model provider is configured, the chat route returns HTTP 503 rather than inventing an answer.
+## MUSE Ω interfaces
+
+- `/muse-omega/index.html` — companion and chat prototype.
+- `/muse-omega/avatar.html` — interactive procedural 3D avatar and appearance controls.
+- `/muse-omega/missions.html` — mission creation, execution, progress and approval review.
+- `/muse-omega/extension/` — Chrome side panel.
+
+The 3D renderer loads Three.js from jsDelivr; an internet connection is required for that module. The humanoid is generated from 3D geometry at runtime. It is not yet a scanned/photorealistic character, imported GLB/VRM asset, full skeletal animation rig, facial blendshape system or lip-synced speaking avatar.
 
 ## API contract
 
-- `GET /api/muse/status` — runtime, provider readiness, memory and approval-gate status.
-- `GET /api/muse/avatar` / `PUT /api/muse/avatar` — read and save the customizable avatar profile in Redis.
-- `GET /api/muse/providers` — provider configuration state (never returns secrets).
-- `POST /api/muse/chat` — body: `{"message":"Bonjour","conversation_id":null,"source":"muse-omega","provider":"auto"}`.
-- `DELETE /api/muse/conversations/{conversation_id}` — erase one Redis conversation.
-- `POST /api/muse/approvals` — create a pending action approval request.
-- `GET /api/muse/approvals` — list recent approval requests.
-- `POST /api/muse/approvals/{id}/decision` — approve or reject a request. **This records a decision only; it does not execute the action.**
+- `GET /api/muse/status`, `GET /api/muse/providers`
+- `POST /api/muse/chat`
+- `POST /api/muse/arbiter/deliberate` — body: `{"prompt":"..."}`
+- `POST /api/muse/missions` — body: `{"goal":"...","steps":[{"kind":"analyze","description":"..."}]}`
+- `GET /api/muse/missions`
+- `POST /api/muse/missions/{id}/run`
+- `POST /api/muse/missions/{id}/steps/{step_id}/decision` — body: `{"decision":"approved","note":"..."}`
+- `GET /api/muse/avatar` / `PUT /api/muse/avatar`
+- `POST /api/muse/approvals`, `GET /api/muse/approvals`, `POST /api/muse/approvals/{id}/decision`
 
-When `MUSE_API_TOKEN` is set, send `Authorization: Bearer <token>`. Outside development, the API refuses MUSE requests until a token is configured. For production, use a proper identity/session system, TLS, per-user authorization, tenant isolation, rate limits and secret management.
+## Mission policy
 
-## Chrome extension
+Automatically processable step kinds: `analyze`, `draft`, `summarize`, `classify`, `research_plan`. These perform model reasoning only. External-effect kinds such as `send_message`, `publish`, `purchase`, `delete`, `modify_account`, `deploy`, `transfer_funds`, `submit_form` and `control_device` remain blocked pending a human decision. Even after approval, the current build records the approval but does not execute the external action.
 
-Load `muse-omega/extension` from `chrome://extensions` with Developer mode enabled. Configure the API base URL. For now the extension is intended for local UNX2 endpoints; configure a matching token-aware session client before enabling token-protected API use.
+Treat model output and mission descriptions as untrusted content. Production deployment still requires proper authentication, per-user and per-tenant authorization, TLS, rate limiting, durable audit, secret management, idempotency, retries, tests and a reviewed tool allowlist.
 
-## Sprint 002 scope and limitations
+## Current limitations
 
-Implemented: real API endpoints, Ollama and OpenAI-compatible server-side adapters, Redis conversation memory, TTL, status/provider discovery, Redis-backed avatar profile, approval records and audit events.
-
-Not implemented yet: Meta-Arbiter multi-model deliberation, tool execution, page DOM extraction, speech recognition/synthesis, 3D rigged avatar, identity provider, user/tenant isolation, persistent SQL audit, and production hardening. Mistral, DeepSeek, Gemini and other vendors can be connected through a compatible endpoint, but they are not claimed as connected until configured and tested.
-
-The approval gate is intentionally not an execution engine. A decision of `approved` is a recorded human decision, not permission for this prototype to perform a browser action.
+No browser DOM extraction, general-purpose browser automation, email sender, payment executor, deployment executor, speech recognition, speech synthesis, lip sync or production-grade skeletal avatar rig is enabled. Providers appear in the arbiter only after they are configured; this repository does not claim that any provider has been tested or is online.
