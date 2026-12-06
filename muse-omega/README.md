@@ -1,37 +1,46 @@
 # MUSE Ω — UNX2 Personal Digital Companion
 
-Premier prototype web + extension Chrome Manifest V3 pour l'écosystème NeuraX / UNX2.
+Sprint 002 connects the MUSE Ω companion to the existing UNX2 FastAPI service.
 
-## Contenu
-- `index.html` : interface web française, avatar stylisé animé en CSS, chat prototype et configuration d'API.
-- `extension/` : extension Chrome avec panneau latéral, configuration de l'URL UNX2 et partage volontaire du titre/URL de l'onglet actif.
+## Architecture
 
-## Lancer le site
-Ouvrir `muse-omega/index.html` dans Chrome. Pour une intégration navigateur/API plus fiable, servir la page via un serveur HTTP local.
+- Hybrid inference: local Ollama or a cloud OpenAI-compatible endpoint.
+- Redis-backed conversation history with configurable TTL (7 days by default).
+- Provider credentials remain on the server, never in the web app or Chrome extension.
+- Advanced supervised autonomy: approval requests are recorded and decided through API endpoints.
+- No external action executor is enabled in this sprint.
 
-## Installer l'extension
-1. Ouvrir `chrome://extensions`.
-2. Activer le mode développeur.
-3. Cliquer « Charger l'extension non empaquetée ».
-4. Sélectionner le dossier `muse-omega/extension`.
-5. Épingler MUSE Ω puis ouvrir le panneau latéral.
-6. Configurer l'URL de l'API UNX2, par exemple `http://localhost:8000`.
+## Start UNX2 locally
 
-## État réel de l'intégration UNX2
-Le dépôt UNX2 existant documente FastAPI sur le port 8000, `/health/live`, `/health/ready`, PostgreSQL et Redis. Le présent prototype utilise le health check documenté et réserve `POST /api/muse/chat` comme contrat d'intégration proposé. **Cette route de chat n'est pas déclarée comme existante par la documentation actuellement vérifiée** : elle doit être implémentée ou remplacée par le vrai endpoint du routeur UNX2 avant toute utilisation réelle.
+1. Copy `.env.example` to `.env`.
+2. Set a strong `POSTGRES_PASSWORD`.
+3. For local inference, install Ollama on the host, pull a model, and set `OLLAMA_MODEL` in `.env`. The Docker API reaches the host through `host.docker.internal:11434`.
+4. Optionally configure `AI_BASE_URL`, `AI_MODEL` and `AI_API_KEY` for a cloud OpenAI-compatible provider. Keep these secrets only in `.env`.
+5. Run `docker compose up --build`.
+6. Check `http://localhost:8000/health/ready` and `http://localhost:8000/docs`.
 
-Aucune connexion à GPT, Claude, Gemini, Ollama, Mistral ou DeepSeek n'est présumée. Les fournisseurs doivent être ajoutés au routeur côté serveur. Ne jamais placer de clé secrète dans le HTML ou l'extension.
+If neither model provider is configured, the chat route returns HTTP 503 rather than inventing an answer.
 
-## Sécurité / limites du prototype
-- Pas de lecture automatique du contenu des pages.
-- Partage de l'onglet limité au titre et à l'URL via un clic explicite.
-- Pas d'exécution d'actions web, d'envoi de formulaires, d'achat ou de publication.
-- Les actions externes devront passer par une couche d'approbation humaine et un journal d'audit.
-- L'avatar est une maquette visuelle CSS, pas encore un modèle 3D riggé ni un avatar GTA.
+## API contract
 
-## Étapes suivantes
-1. Confirmer le contrat API chat et l'authentification UNX2.
-2. Ajouter le routeur multi-fournisseurs et les profils de modèles locaux.
-3. Remplacer l'avatar CSS par un personnage 3D original (Three.js / React Three Fiber), avec rig, expressions et lip-sync.
-4. Ajouter voix STT/TTS, mémoire persistante avec consentement, outils et permissions granulaires.
-5. Ajouter tests d'intégration, audit sécurité et déploiement.
+- `GET /api/muse/status` — runtime, provider readiness, memory and approval-gate status.
+- `GET /api/muse/providers` — provider configuration state (never returns secrets).
+- `POST /api/muse/chat` — body: `{"message":"Bonjour","conversation_id":null,"source":"muse-omega","provider":"auto"}`.
+- `DELETE /api/muse/conversations/{conversation_id}` — erase one Redis conversation.
+- `POST /api/muse/approvals` — create a pending action approval request.
+- `GET /api/muse/approvals` — list recent approval requests.
+- `POST /api/muse/approvals/{id}/decision` — approve or reject a request. **This records a decision only; it does not execute the action.**
+
+When `MUSE_API_TOKEN` is set, send `Authorization: Bearer <token>`. Outside development, the API refuses MUSE requests until a token is configured. For production, use a proper identity/session system, TLS, per-user authorization, tenant isolation, rate limits and secret management.
+
+## Chrome extension
+
+Load `muse-omega/extension` from `chrome://extensions` with Developer mode enabled. Configure the API base URL. For now the extension is intended for local UNX2 endpoints; configure a matching token-aware session client before enabling token-protected API use.
+
+## Sprint 002 scope and limitations
+
+Implemented: real API endpoints, Ollama and OpenAI-compatible server-side adapters, Redis conversation memory, TTL, status/provider discovery, approval records and audit events.
+
+Not implemented yet: Meta-Arbiter multi-model deliberation, tool execution, page DOM extraction, speech recognition/synthesis, 3D rigged avatar, identity provider, user/tenant isolation, persistent SQL audit, and production hardening. Mistral, DeepSeek, Gemini and other vendors can be connected through a compatible endpoint, but they are not claimed as connected until configured and tested.
+
+The approval gate is intentionally not an execution engine. A decision of `approved` is a recorded human decision, not permission for this prototype to perform a browser action.
