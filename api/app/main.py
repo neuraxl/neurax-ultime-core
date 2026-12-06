@@ -244,7 +244,7 @@ async def muse_chat(request: ChatRequest) -> dict[str, Any]:
     conversation_id = request.conversation_id or str(uuid4())
     memory_key = f"unx2:muse:conversation:{conversation_id}"
     raw_history = await redis_client.lrange(memory_key, 0, 17)
-    history = [json.loads(item) for item in reversed(raw_history)]
+    history = [json.loads(item) for item in raw_history]
     provider, url, model, api_key = configured_provider(request.provider)
     system_message = {
         "role": "system",
