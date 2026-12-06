@@ -220,11 +220,12 @@ async def muse_status() -> dict[str, Any]:
     cloud_ready = bool(settings.ai_base_url and settings.ai_model)
     return {
         "name": "MUSE Ω",
-        "version": "0.2.0",
+        "version": "0.3.0",
         "runtime": "hybrid",
         "autonomy": "advanced_supervised",
         "avatar": {"customizable": True, "renderer": "web-client"},
         "providers": {"ollama_local": local_ready, "cloud_openai_compatible": cloud_ready},
+        "meta_arbiter": {"configured_models": len(load_model_pool(settings.muse_arbiter_models))},
         "memory": {"backend": "redis", "ttl_seconds": settings.muse_memory_ttl_seconds},
         "approval_gate": True,
         "external_action_execution": False,
@@ -239,6 +240,7 @@ async def muse_providers() -> dict[str, Any]:
             {"id": "ollama", "type": "local", "configured": bool(settings.ollama_base_url and settings.ollama_model)},
             {"id": settings.ai_provider_name, "type": "cloud", "configured": bool(settings.ai_base_url and settings.ai_model)},
         ],
+        "meta_arbiter_models": len(load_model_pool(settings.muse_arbiter_models)),
         "secrets_stored_server_side": True,
     }
 
@@ -439,7 +441,7 @@ async def run_muse_mission(mission_id: str) -> dict[str, Any]:
             break
     if mission["status"] != "paused":
         statuses = {step["status"] for step in mission["steps"]}
-        mission["status"] = "awaiting_approval" if "awaiting_approval" in statuses else ("completed" if statuses <= {"completed"} else "paused")
+        mission["status"] = "awaiting_approval" if "awaiting_approval" in statuses else ("approved_not_executed" if "approved_not_executed" in statuses else ("completed" if statuses <= {"completed"} else "paused"))
     mission["updated_at"] = datetime.now(timezone.utc).isoformat()
     await redis_client.set(key, json.dumps(mission, ensure_ascii=False), ex=60 * 60 * 24 * 7)
     await audit({"type": "mission_run", "mission_id": mission_id, "status": mission["status"]})
@@ -466,7 +468,8 @@ async def decide_muse_mission_step(mission_id: str, step_id: str, decision: Miss
     step["status"] = "approved_not_executed" if decision.decision == "approved" else "rejected"
     step["decision_note"] = decision.note
     step["decided_at"] = datetime.now(timezone.utc).isoformat()
-    mission["status"] = "approved_not_executed" if decision.decision == "approved" else "paused"
+    statuses = {item["status"] for item in mission["steps"]}
+    mission["status"] = "paused" if "rejected" in statuses else ("awaiting_approval" if "awaiting_approval" in statuses else ("approved_not_executed" if "approved_not_executed" in statuses else "completed"))
     mission["updated_at"] = datetime.now(timezone.utc).isoformat()
     await redis_client.set(key, json.dumps(mission, ensure_ascii=False), ex=60 * 60 * 24 * 7)
     await audit({"type": "mission_step_decision", "mission_id": mission_id, "step_id": step_id, "decision": decision.decision})
