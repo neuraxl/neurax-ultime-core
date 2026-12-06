@@ -42,7 +42,7 @@ def load_model_pool(raw: str) -> list[dict[str, str]]:
                 "provider": provider,
                 "base_url": base_url,
                 "model": model,
-                "api_key_env": str(item.get("api_key_env", "")),
+                "api_key_env": str(item.get("api_key_env", "")) if str(item.get("api_key_env", "")).startswith("ARBITER_") else "",
                 "weight": str(item.get("weight", "1")),
             })
     return pool
