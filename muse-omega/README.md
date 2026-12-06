@@ -7,7 +7,7 @@ Sprint 003 adds provider-neutral model deliberation, supervised mission orchestr
 - Hybrid inference: local Ollama and cloud OpenAI-compatible endpoints.
 - META-ARBITER: parallel consultation of up to five configured model endpoints, followed by synthesis through the primary UNX2 model.
 - Mission engine: Redis-backed mission records, bounded step lists, autonomous execution for intellectual-only tasks, and human approval gates for external side effects.
-- 3D body: procedural Three.js humanoid with head, torso, limbs, facial details, lighting, orbit/zoom controls and profile customization.
+- 3D body: procedural Three.js humanoid with head, torso, limbs, facial details, lighting, orbit/zoom controls and profile customization. The avatar page can also import local `.glb` and `.vrm` files up to 50 MB; imported assets are rendered in-browser and are not uploaded or persisted.
 - Browser voice: speech synthesis with selectable French system voices, optional microphone dictation where supported, and a simple animated mouth while speaking. Audio stays in the browser; this is not neural voice generation or phoneme-accurate lip sync.
 - Provider credentials remain server-side. Model responses are untrusted input and cannot authorize tools.
 - No external side-effect executor is enabled. An approved external step is marked `approved_not_executed`; it does not send, publish, purchase, delete, deploy or modify anything.
@@ -36,7 +36,7 @@ Sprint 003 adds provider-neutral model deliberation, supervised mission orchestr
 - `/muse-omega/missions.html` — mission creation, execution, progress and approval review.
 - `/muse-omega/extension/` — Chrome side panel.
 
-The 3D renderer loads Three.js from jsDelivr; an internet connection is required for that module. The humanoid is generated from 3D geometry at runtime. It is not yet a scanned/photorealistic character, imported GLB/VRM asset, full skeletal animation rig, facial blendshape system or lip-synced speaking avatar.
+The 3D renderer and GLB/VRM loaders are loaded from jsDelivr; an internet connection is required for those modules. Imported avatar files are processed locally in the browser, are not sent to the API, and must be selected again after a page reload. Only self-contained `.glb` and `.vrm` files are accepted (not `.gltf` files with external texture dependencies), with a 50 MB size limit. The humanoid fallback is generated from 3D geometry at runtime. It is not yet a scanned/photorealistic character, imported GLB/VRM asset, full skeletal animation rig, facial blendshape system or lip-synced speaking avatar.
 
 ## API contract
 
