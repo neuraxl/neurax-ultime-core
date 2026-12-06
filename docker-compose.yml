@@ -19,7 +19,7 @@ services:
       REDIS_URL: redis://redis:6379/0
       ENVIRONMENT: ${ENVIRONMENT:-development}
       MUSE_API_TOKEN: ${MUSE_API_TOKEN:-}
-      MUSE_CORS_ORIGINS: ${MUSE_CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      MUSE_CORS_ORIGINS: ${MUSE_CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://localhost:4173,http://127.0.0.1:4173}
       MUSE_MEMORY_TTL_SECONDS: ${MUSE_MEMORY_TTL_SECONDS:-604800}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-}
