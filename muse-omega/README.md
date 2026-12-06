@@ -13,11 +13,14 @@ Sprint 002 connects the MUSE Ω companion to the existing UNX2 FastAPI service.
 ## Start UNX2 locally
 
 1. Copy `.env.example` to `.env`.
-2. Set a strong `POSTGRES_PASSWORD`.
-3. For local inference, install Ollama on the host, pull a model, and set `OLLAMA_MODEL` in `.env`. The Docker API reaches the host through `host.docker.internal:11434`.
-4. Optionally configure `AI_BASE_URL`, `AI_MODEL` and `AI_API_KEY` for a cloud OpenAI-compatible provider. Keep these secrets only in `.env`.
-5. Run `docker compose up --build`.
-6. Check `http://localhost:8000/health/ready` and `http://localhost:8000/docs`.
+2. To preview the MUSE web interface, from the repository root run `python -m http.server 4173` and open `http://localhost:4173/muse-omega/`.
+3. Set the MUSE API base URL to `http://localhost:8000` in the interface.
+4. Continue with the database and model setup below.
+5. Set a strong `POSTGRES_PASSWORD`.
+6. For local inference, install Ollama on the host, pull a model, and set `OLLAMA_MODEL` in `.env`. The Docker API reaches the host through `host.docker.internal:11434`.
+7. Optionally configure `AI_BASE_URL`, `AI_MODEL` and `AI_API_KEY` for a cloud OpenAI-compatible provider. Keep these secrets only in `.env`.
+8. Run `docker compose up --build`.
+9. Check `http://localhost:8000/health/ready` and `http://localhost:8000/docs`.
 
 If neither model provider is configured, the chat route returns HTTP 503 rather than inventing an answer.
 
