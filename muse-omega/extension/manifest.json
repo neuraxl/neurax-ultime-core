@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "MUSE Ω — UNX2 Companion",
+  "version": "0.1.0",
+  "description": "Assistant numérique personnel dans le panneau latéral de Chrome, relié à UNX2.",
+  "permissions": ["sidePanel", "storage", "activeTab"],
+  "host_permissions": ["http://localhost/*", "http://127.0.0.1/*"],
+  "background": { "service_worker": "service-worker.js" },
+  "action": { "default_title": "Ouvrir MUSE Ω" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "options_page": "options.html"
+}
