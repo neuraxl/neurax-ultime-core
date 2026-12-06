@@ -8,6 +8,7 @@ Sprint 003 adds provider-neutral model deliberation, supervised mission orchestr
 - META-ARBITER: parallel consultation of up to five configured model endpoints, followed by synthesis through the primary UNX2 model.
 - Mission engine: Redis-backed mission records, bounded step lists, autonomous execution for intellectual-only tasks, and human approval gates for external side effects.
 - 3D body: procedural Three.js humanoid with head, torso, limbs, facial details, lighting, orbit/zoom controls and profile customization.
+- Browser voice: speech synthesis with selectable French system voices, optional microphone dictation where supported, and a simple animated mouth while speaking. Audio stays in the browser; this is not neural voice generation or phoneme-accurate lip sync.
 - Provider credentials remain server-side. Model responses are untrusted input and cannot authorize tools.
 - No external side-effect executor is enabled. An approved external step is marked `approved_not_executed`; it does not send, publish, purchase, delete, deploy or modify anything.
 
@@ -57,4 +58,4 @@ Treat model output and mission descriptions as untrusted content. Production dep
 
 ## Current limitations
 
-No browser DOM extraction, general-purpose browser automation, email sender, payment executor, deployment executor, speech recognition, speech synthesis, lip sync or production-grade skeletal avatar rig is enabled. Providers appear in the arbiter only after they are configured; this repository does not claim that any provider has been tested or is online.
+No browser DOM extraction, general-purpose browser automation, email sender, payment executor or deployment executor is enabled. Voice uses browser-native speech APIs where available; it is not a neural voice service, and the mouth animation is a visual speaking cue rather than phoneme-accurate lip sync. A production skeletal avatar rig is still pending. Providers appear in the arbiter only after they are configured; this repository does not claim that any provider has been tested or is online.
