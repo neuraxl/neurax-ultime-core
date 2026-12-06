@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -13,6 +14,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis.asyncio import Redis
+
+from .muse_orchestration import arbitrate, create_mission_record, load_model_pool, mission_summary
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -32,6 +35,7 @@ class Settings(BaseSettings):
     ai_api_key: str = ""
     ai_provider_name: str = "openai-compatible"
     ai_timeout_seconds: float = 90.0
+    muse_arbiter_models: str = ""
 
 
 settings = Settings()
@@ -336,3 +340,125 @@ async def decide_approval(approval_id: str, decision: ApprovalDecision) -> dict[
     await redis_client.set(key, json.dumps(record, ensure_ascii=False), ex=60 * 60 * 24 * 7)
     await audit({"type": "approval_decision", "approval_id": approval_id, "decision": decision.decision})
     return {**record, "execution": "not_available_in_sprint_002"}
+
+
+class DeliberationRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=12000)
+
+
+class MissionStepInput(BaseModel):
+    kind: str = Field(default="analyze", max_length=40)
+    description: str = Field(min_length=1, max_length=1200)
+
+
+class MissionCreateRequest(BaseModel):
+    goal: str = Field(min_length=1, max_length=3000)
+    steps: list[MissionStepInput] = Field(min_length=1, max_length=12)
+
+
+async def run_meta_arbiter(prompt: str) -> dict[str, Any]:
+    pool = load_model_pool(settings.muse_arbiter_models)
+    secrets_map = {key: value for key, value in os.environ.items() if key}
+    async def fallback(text_prompt: str) -> str:
+        provider, url, model, api_key = configured_provider("auto")
+        return await ask_model(provider, url, model, api_key, [
+            {"role": "system", "content": "Tu es MUSE Ω META-ARBITER. Sois rigoureux, explicite sur les incertitudes et ne prétends jamais avoir exécuté une action."},
+            {"role": "user", "content": text_prompt},
+        ])
+    return await arbitrate(prompt, pool, secrets_map, settings.ai_timeout_seconds, fallback)
+
+
+@app.post("/api/muse/arbiter/deliberate", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def muse_deliberate(request: DeliberationRequest) -> dict[str, Any]:
+    try:
+        result = await run_meta_arbiter(request.prompt)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail="Le META-ARBITER n'a pas pu joindre les modèles configurés.") from exc
+    await audit({"type": "meta_arbiter_deliberation", "mode": result.get("mode"), "successful_models": result.get("successful_models", 0)})
+    return result
+
+
+@app.post("/api/muse/missions", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def create_muse_mission(request: MissionCreateRequest) -> dict[str, Any]:
+    mission = create_mission_record(request.goal, [item.model_dump() for item in request.steps])
+    key = f"unx2:muse:mission:{mission['id']}"
+    await redis_client.set(key, json.dumps(mission, ensure_ascii=False), ex=60 * 60 * 24 * 7)
+    await redis_client.lpush("unx2:muse:missions", mission["id"])
+    await redis_client.ltrim("unx2:muse:missions", 0, 99)
+    await audit({"type": "mission_created", "mission_id": mission["id"], "steps": len(mission["steps"])})
+    return mission_summary(mission)
+
+
+@app.get("/api/muse/missions", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def list_muse_missions() -> dict[str, Any]:
+    ids = await redis_client.lrange("unx2:muse:missions", 0, 49)
+    records = await redis_client.mget([f"unx2:muse:mission:{item}" for item in ids]) if ids else []
+    return {"missions": [mission_summary(json.loads(item)) for item in records if item]}
+
+
+@app.post("/api/muse/missions/{mission_id}/run", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def run_muse_mission(mission_id: str) -> dict[str, Any]:
+    key = f"unx2:muse:mission:{mission_id}"
+    raw = await redis_client.get(key)
+    if not raw:
+        raise HTTPException(status_code=404, detail="Mission introuvable ou expirée.")
+    mission = json.loads(raw)
+    if mission["status"] == "completed":
+        raise HTTPException(status_code=409, detail="Cette mission est déjà terminée.")
+    mission["status"] = "running"
+    for step in mission["steps"]:
+        if step["status"] != "queued":
+            continue
+        if step["kind"] not in {"analyze", "draft", "summarize", "classify", "research_plan"}:
+            step["status"] = "awaiting_approval"
+            continue
+        step["status"] = "running"
+        try:
+            result = await run_meta_arbiter(
+                f"Objectif de mission: {mission['goal']}\nTâche: {step['kind']}\nInstructions: {step['description']}\n"
+                "Effectue uniquement le travail intellectuel demandé. N'utilise aucun outil externe et ne prétends pas avoir envoyé, publié, acheté, supprimé ou modifié quoi que ce soit."
+            )
+            step["result"] = result["answer"]
+            step["arbitration"] = {"mode": result["mode"], "successful_models": result.get("successful_models", 0)}
+            step["status"] = "completed"
+        except Exception as exc:
+            step["status"] = "failed"
+            step["result"] = f"Échec du traitement IA ({type(exc).__name__})."
+            mission["status"] = "paused"
+            break
+    if mission["status"] != "paused":
+        statuses = {step["status"] for step in mission["steps"]}
+        mission["status"] = "awaiting_approval" if "awaiting_approval" in statuses else ("completed" if statuses <= {"completed"} else "paused")
+    mission["updated_at"] = datetime.now(timezone.utc).isoformat()
+    await redis_client.set(key, json.dumps(mission, ensure_ascii=False), ex=60 * 60 * 24 * 7)
+    await audit({"type": "mission_run", "mission_id": mission_id, "status": mission["status"]})
+    return mission_summary(mission)
+
+
+class MissionDecision(BaseModel):
+    decision: Literal["approved", "rejected"]
+    note: str = Field(default="", max_length=1000)
+
+
+@app.post("/api/muse/missions/{mission_id}/steps/{step_id}/decision", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def decide_muse_mission_step(mission_id: str, step_id: str, decision: MissionDecision) -> dict[str, Any]:
+    key = f"unx2:muse:mission:{mission_id}"
+    raw = await redis_client.get(key)
+    if not raw:
+        raise HTTPException(status_code=404, detail="Mission introuvable ou expirée.")
+    mission = json.loads(raw)
+    step = next((item for item in mission["steps"] if item["id"] == step_id), None)
+    if not step:
+        raise HTTPException(status_code=404, detail="Étape introuvable.")
+    if step["status"] != "awaiting_approval":
+        raise HTTPException(status_code=409, detail="Cette étape n'attend pas de décision.")
+    step["status"] = "approved_not_executed" if decision.decision == "approved" else "rejected"
+    step["decision_note"] = decision.note
+    step["decided_at"] = datetime.now(timezone.utc).isoformat()
+    mission["status"] = "awaiting_approval" if decision.decision == "approved" else "paused"
+    mission["updated_at"] = datetime.now(timezone.utc).isoformat()
+    await redis_client.set(key, json.dumps(mission, ensure_ascii=False), ex=60 * 60 * 24 * 7)
+    await audit({"type": "mission_step_decision", "mission_id": mission_id, "step_id": step_id, "decision": decision.decision})
+    return mission_summary(mission)
