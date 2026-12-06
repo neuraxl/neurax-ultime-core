@@ -183,6 +183,33 @@ async def modules() -> dict[str, Any]:
     }
 
 
+class AvatarProfile(BaseModel):
+    display_name: str = Field(default="MUSE Ω", min_length=1, max_length=60)
+    visual_style: str = Field(default="realistic-game", max_length=80)
+    body_preset: str = Field(default="custom", max_length=80)
+    skin_tone: str = Field(default="medium", max_length=40)
+    hair_style: str = Field(default="short", max_length=80)
+    outfit: str = Field(default="futuristic-streetwear", max_length=100)
+    voice: str = Field(default="fr-neutral", max_length=80)
+    accent_color: str = Field(default="#4de8ef", pattern=r"^#[0-9A-Fa-f]{6}$")
+
+
+@app.get("/api/muse/avatar", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def get_avatar_profile() -> dict[str, Any]:
+    raw = await redis_client.get("unx2:muse:avatar:default")
+    if raw:
+        return json.loads(raw)
+    return AvatarProfile().model_dump()
+
+
+@app.put("/api/muse/avatar", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def save_avatar_profile(profile: AvatarProfile) -> dict[str, Any]:
+    data = profile.model_dump()
+    await redis_client.set("unx2:muse:avatar:default", json.dumps(data, ensure_ascii=False), ex=60 * 60 * 24 * 365)
+    await audit({"type": "avatar_profile_updated", "display_name": profile.display_name})
+    return data
+
+
 @app.get("/api/muse/status", tags=["muse"], dependencies=[Depends(require_muse_access)])
 async def muse_status() -> dict[str, Any]:
     local_ready = bool(settings.ollama_base_url and settings.ollama_model)
