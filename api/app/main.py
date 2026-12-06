@@ -1,7 +1,16 @@
-from contextlib import asynccontextmanager
-from typing import Any
+from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
+import json
+import secrets
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from typing import Any, Literal
+from uuid import uuid4
+
+import httpx
+from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis.asyncio import Redis
 from sqlalchemy import text
@@ -9,10 +18,20 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", case_sensitive=False)
     database_url: str = "postgresql+psycopg://unx2:unx2_dev_only@postgres:5432/unx2"
     redis_url: str = "redis://redis:6379/0"
     environment: str = "development"
+    muse_api_token: str = ""
+    muse_cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    muse_memory_ttl_seconds: int = 604800
+    ollama_base_url: str = ""
+    ollama_model: str = ""
+    ai_base_url: str = ""
+    ai_model: str = ""
+    ai_api_key: str = ""
+    ai_provider_name: str = "openai-compatible"
+    ai_timeout_seconds: float = 90.0
 
 
 settings = Settings()
@@ -29,10 +48,102 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="UNX2 Core API",
-    version="0.1.0",
-    description="Additive API service for UNX2. Existing MQTT broker remains a separate service.",
+    version="0.2.0",
+    description="UNX2 core API with the MUSE Omega companion gateway.",
     lifespan=lifespan,
 )
+
+allowed_origins = [item.strip() for item in settings.muse_cors_origins.split(",") if item.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=allowed_origins,
+    allow_origin_regex=r"chrome-extension://[a-p]{32}",
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+
+async def require_muse_access(authorization: str | None = Header(default=None)) -> None:
+    if not settings.muse_api_token:
+        if settings.environment.lower() not in {"development", "dev", "local"}:
+            raise HTTPException(status_code=503, detail="MUSE_API_TOKEN must be configured outside development.")
+        return
+    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
+    if not secrets.compare_digest(supplied, settings.muse_api_token):
+        raise HTTPException(status_code=401, detail="Invalid or missing MUSE session token.")
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=12000)
+    conversation_id: str | None = Field(default=None, max_length=100)
+    source: str = Field(default="muse-omega", max_length=80)
+    provider: Literal["auto", "ollama", "openai-compatible"] = "auto"
+
+
+class ApprovalRequest(BaseModel):
+    action: str = Field(min_length=1, max_length=120)
+    description: str = Field(min_length=1, max_length=2000)
+    risk: Literal["low", "medium", "high", "critical"] = "medium"
+    payload_summary: dict[str, Any] = Field(default_factory=dict)
+
+
+class ApprovalDecision(BaseModel):
+    decision: Literal["approved", "rejected"]
+    note: str = Field(default="", max_length=1000)
+
+
+def configured_provider(preference: str) -> tuple[str, str, str, str]:
+    if preference in {"auto", "ollama"} and settings.ollama_base_url and settings.ollama_model:
+        return (
+            "ollama",
+            settings.ollama_base_url.rstrip("/") + "/api/chat",
+            settings.ollama_model,
+            "",
+        )
+    if preference in {"auto", "openai-compatible"} and settings.ai_base_url and settings.ai_model:
+        return (
+            settings.ai_provider_name,
+            settings.ai_base_url.rstrip("/") + "/v1/chat/completions",
+            settings.ai_model,
+            settings.ai_api_key,
+        )
+    raise HTTPException(
+        status_code=503,
+        detail="Aucun modèle n'est configuré. Configure Ollama local ou un endpoint cloud compatible OpenAI dans l'environnement UNX2.",
+    )
+
+
+async def ask_model(provider: str, url: str, model: str, api_key: str, messages: list[dict[str, str]]) -> str:
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    timeout = httpx.Timeout(settings.ai_timeout_seconds, connect=10.0)
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        if provider == "ollama":
+            response = await client.post(
+                url,
+                json={"model": model, "messages": messages, "stream": False},
+                headers=headers,
+            )
+            response.raise_for_status()
+            data = response.json()
+            return str(data.get("message", {}).get("content", "")).strip()
+        response = await client.post(
+            url,
+            json={"model": model, "messages": messages, "stream": False},
+            headers=headers,
+        )
+        response.raise_for_status()
+        data = response.json()
+        return str(data["choices"][0]["message"]["content"]).strip()
+
+
+async def audit(event: dict[str, Any]) -> None:
+    record = {**event, "timestamp": datetime.now(timezone.utc).isoformat()}
+    await redis_client.lpush("unx2:muse:audit", json.dumps(record, ensure_ascii=False))
+    await redis_client.ltrim("unx2:muse:audit", 0, 499)
+    await redis_client.expire("unx2:muse:audit", 60 * 60 * 24 * 30)
 
 
 @app.get("/health/live", tags=["health"])
@@ -64,6 +175,164 @@ async def readiness() -> dict[str, Any]:
 async def modules() -> dict[str, Any]:
     return {
         "platform": "UNX2",
-        "modules": [{"id": "emotion-factory", "name": "EMOTION FACTORY", "status": "foundation"}],
-        "note": "CRM and commercial actions remain disabled until tenant authentication, authorization, audit logging, and migrations are implemented.",
+        "modules": [
+            {"id": "emotion-factory", "name": "EMOTION FACTORY", "status": "foundation"},
+            {"id": "muse-omega", "name": "MUSE Ω", "status": "integrated"},
+        ],
+        "note": "External actions remain disabled until dedicated tools, tenant authorization and approval executors are implemented.",
     }
+
+
+class AvatarProfile(BaseModel):
+    display_name: str = Field(default="MUSE Ω", min_length=1, max_length=60)
+    visual_style: str = Field(default="realistic-game", max_length=80)
+    body_preset: str = Field(default="custom", max_length=80)
+    skin_tone: str = Field(default="medium", max_length=40)
+    hair_style: str = Field(default="short", max_length=80)
+    outfit: str = Field(default="futuristic-streetwear", max_length=100)
+    voice: str = Field(default="fr-neutral", max_length=80)
+    accent_color: str = Field(default="#4de8ef", pattern=r"^#[0-9A-Fa-f]{6}$")
+
+
+@app.get("/api/muse/avatar", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def get_avatar_profile() -> dict[str, Any]:
+    raw = await redis_client.get("unx2:muse:avatar:default")
+    if raw:
+        return json.loads(raw)
+    return AvatarProfile().model_dump()
+
+
+@app.put("/api/muse/avatar", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def save_avatar_profile(profile: AvatarProfile) -> dict[str, Any]:
+    data = profile.model_dump()
+    await redis_client.set("unx2:muse:avatar:default", json.dumps(data, ensure_ascii=False), ex=60 * 60 * 24 * 365)
+    await audit({"type": "avatar_profile_updated", "display_name": profile.display_name})
+    return data
+
+
+@app.get("/api/muse/status", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def muse_status() -> dict[str, Any]:
+    local_ready = bool(settings.ollama_base_url and settings.ollama_model)
+    cloud_ready = bool(settings.ai_base_url and settings.ai_model)
+    return {
+        "name": "MUSE Ω",
+        "version": "0.2.0",
+        "runtime": "hybrid",
+        "autonomy": "advanced_supervised",
+        "avatar": {"customizable": True, "renderer": "web-client"},
+        "providers": {"ollama_local": local_ready, "cloud_openai_compatible": cloud_ready},
+        "memory": {"backend": "redis", "ttl_seconds": settings.muse_memory_ttl_seconds},
+        "approval_gate": True,
+        "external_action_execution": False,
+        "authentication": "token" if settings.muse_api_token else "development_only",
+    }
+
+
+@app.get("/api/muse/providers", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def muse_providers() -> dict[str, Any]:
+    return {
+        "providers": [
+            {"id": "ollama", "type": "local", "configured": bool(settings.ollama_base_url and settings.ollama_model)},
+            {"id": settings.ai_provider_name, "type": "cloud", "configured": bool(settings.ai_base_url and settings.ai_model)},
+        ],
+        "secrets_stored_server_side": True,
+    }
+
+
+@app.post("/api/muse/chat", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def muse_chat(request: ChatRequest) -> dict[str, Any]:
+    conversation_id = request.conversation_id or str(uuid4())
+    memory_key = f"unx2:muse:conversation:{conversation_id}"
+    raw_history = await redis_client.lrange(memory_key, 0, 17)
+    history = [json.loads(item) for item in raw_history]
+    provider, url, model, api_key = configured_provider(request.provider)
+    system_message = {
+        "role": "system",
+        "content": (
+            "Tu es MUSE Ω, le compagnon numérique de l'écosystème UNX2. "
+            "Tu aides à planifier, analyser et préparer des missions. "
+            "Tu n'affirmes jamais avoir exécuté une action externe sans preuve. "
+            "Tu n'exécutes pas d'achat, d'envoi, de publication, de suppression, "
+            "de changement de compte ou d'action irréversible depuis une simple conversation. "
+            "Pour ces actions, prépare une demande d'approbation explicite et attends une décision humaine. "
+            "Réponds en français sauf demande contraire."
+        ),
+    }
+    messages = [system_message, *history, {"role": "user", "content": request.message}]
+    try:
+        reply = await ask_model(provider, url, model, api_key, messages)
+    except httpx.HTTPError as exc:
+        await audit({"type": "model_error", "provider": provider, "conversation_id": conversation_id})
+        raise HTTPException(status_code=502, detail=f"Le fournisseur {provider} est injoignable ou a refusé la requête.") from exc
+    if not reply:
+        raise HTTPException(status_code=502, detail="Le fournisseur IA a retourné une réponse vide.")
+    await redis_client.rpush(
+        memory_key,
+        json.dumps({"role": "user", "content": request.message}, ensure_ascii=False),
+        json.dumps({"role": "assistant", "content": reply}, ensure_ascii=False),
+    )
+    await redis_client.ltrim(memory_key, -18, -1)
+    await redis_client.expire(memory_key, settings.muse_memory_ttl_seconds)
+    await audit({"type": "chat", "provider": provider, "model": model, "source": request.source, "conversation_id": conversation_id})
+    return {
+        "reply": reply,
+        "conversation_id": conversation_id,
+        "provider": provider,
+        "model": model,
+        "memory": "redis_ttl",
+        "autonomy": "advanced_supervised",
+    }
+
+
+@app.delete("/api/muse/conversations/{conversation_id}", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def delete_muse_conversation(conversation_id: str) -> dict[str, str]:
+    await redis_client.delete(f"unx2:muse:conversation:{conversation_id}")
+    await audit({"type": "conversation_deleted", "conversation_id": conversation_id})
+    return {"status": "deleted", "conversation_id": conversation_id}
+
+
+@app.post("/api/muse/approvals", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def create_approval(request: ApprovalRequest) -> dict[str, Any]:
+    approval_id = str(uuid4())
+    record = {
+        "id": approval_id,
+        "action": request.action,
+        "description": request.description,
+        "risk": request.risk,
+        "payload_summary": request.payload_summary,
+        "status": "pending",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await redis_client.set(
+        f"unx2:muse:approval:{approval_id}",
+        json.dumps(record, ensure_ascii=False),
+        ex=60 * 60 * 24 * 7,
+    )
+    await redis_client.lpush("unx2:muse:approvals", approval_id)
+    await redis_client.ltrim("unx2:muse:approvals", 0, 99)
+    await audit({"type": "approval_requested", "approval_id": approval_id, "action": request.action, "risk": request.risk})
+    return {**record, "execution": "not_available_in_sprint_002"}
+
+
+@app.get("/api/muse/approvals", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def list_approvals() -> dict[str, Any]:
+    ids = await redis_client.lrange("unx2:muse:approvals", 0, 49)
+    records = await redis_client.mget([f"unx2:muse:approval:{item}" for item in ids]) if ids else []
+    return {"approvals": [json.loads(item) for item in records if item]}
+
+
+@app.post("/api/muse/approvals/{approval_id}/decision", tags=["muse"], dependencies=[Depends(require_muse_access)])
+async def decide_approval(approval_id: str, decision: ApprovalDecision) -> dict[str, Any]:
+    key = f"unx2:muse:approval:{approval_id}"
+    raw = await redis_client.get(key)
+    if not raw:
+        raise HTTPException(status_code=404, detail="Approval request not found or expired.")
+    record = json.loads(raw)
+    if record["status"] != "pending":
+        raise HTTPException(status_code=409, detail="This approval request already has a decision.")
+    record["status"] = decision.decision
+    record["decision_note"] = decision.note
+    record["decided_at"] = datetime.now(timezone.utc).isoformat()
+    await redis_client.set(key, json.dumps(record, ensure_ascii=False), ex=60 * 60 * 24 * 7)
+    await audit({"type": "approval_decision", "approval_id": approval_id, "decision": decision.decision})
+    return {**record, "execution": "not_available_in_sprint_002"}
