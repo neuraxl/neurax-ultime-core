@@ -24,6 +24,7 @@ If neither model provider is configured, the chat route returns HTTP 503 rather 
 ## API contract
 
 - `GET /api/muse/status` — runtime, provider readiness, memory and approval-gate status.
+- `GET /api/muse/avatar` / `PUT /api/muse/avatar` — read and save the customizable avatar profile in Redis.
 - `GET /api/muse/providers` — provider configuration state (never returns secrets).
 - `POST /api/muse/chat` — body: `{"message":"Bonjour","conversation_id":null,"source":"muse-omega","provider":"auto"}`.
 - `DELETE /api/muse/conversations/{conversation_id}` — erase one Redis conversation.
@@ -39,7 +40,7 @@ Load `muse-omega/extension` from `chrome://extensions` with Developer mode enabl
 
 ## Sprint 002 scope and limitations
 
-Implemented: real API endpoints, Ollama and OpenAI-compatible server-side adapters, Redis conversation memory, TTL, status/provider discovery, approval records and audit events.
+Implemented: real API endpoints, Ollama and OpenAI-compatible server-side adapters, Redis conversation memory, TTL, status/provider discovery, Redis-backed avatar profile, approval records and audit events.
 
 Not implemented yet: Meta-Arbiter multi-model deliberation, tool execution, page DOM extraction, speech recognition/synthesis, 3D rigged avatar, identity provider, user/tenant isolation, persistent SQL audit, and production hardening. Mistral, DeepSeek, Gemini and other vendors can be connected through a compatible endpoint, but they are not claimed as connected until configured and tested.
 
