@@ -268,7 +268,7 @@ async def muse_chat(request: ChatRequest) -> dict[str, Any]:
     model = "meta-arbiter"
     try:
         if request.provider == "auto":
-            context = "\\n".join(f"{item['role']}: {item['content']}" for item in messages)[-20000:]
+            context = "\n".join(f"{item['role']}: {item['content']}" for item in messages)[-20000:]
             deliberation = await run_meta_arbiter(context)
             reply = deliberation["answer"]
             provider = "meta-arbiter"
