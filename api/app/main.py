@@ -466,7 +466,7 @@ async def decide_muse_mission_step(mission_id: str, step_id: str, decision: Miss
     step["status"] = "approved_not_executed" if decision.decision == "approved" else "rejected"
     step["decision_note"] = decision.note
     step["decided_at"] = datetime.now(timezone.utc).isoformat()
-    mission["status"] = "awaiting_approval" if decision.decision == "approved" else "paused"
+    mission["status"] = "approved_not_executed" if decision.decision == "approved" else "paused"
     mission["updated_at"] = datetime.now(timezone.utc).isoformat()
     await redis_client.set(key, json.dumps(mission, ensure_ascii=False), ex=60 * 60 * 24 * 7)
     await audit({"type": "mission_step_decision", "mission_id": mission_id, "step_id": step_id, "decision": decision.decision})
