@@ -63,7 +63,7 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_origin_regex=r"chrome-extension://[a-p]{32}",
     allow_credentials=True,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -249,7 +249,6 @@ async def muse_chat(request: ChatRequest) -> dict[str, Any]:
     memory_key = f"unx2:muse:conversation:{conversation_id}"
     raw_history = await redis_client.lrange(memory_key, 0, 17)
     history = [json.loads(item) for item in raw_history]
-    provider, url, model, api_key = configured_provider(request.provider)
     system_message = {
         "role": "system",
         "content": (
@@ -263,8 +262,18 @@ async def muse_chat(request: ChatRequest) -> dict[str, Any]:
         ),
     }
     messages = [system_message, *history, {"role": "user", "content": request.message}]
+    provider = request.provider
+    model = "meta-arbiter"
     try:
-        reply = await ask_model(provider, url, model, api_key, messages)
+        if request.provider == "auto":
+            context = "\\n".join(f"{item['role']}: {item['content']}" for item in messages)[-20000:]
+            deliberation = await run_meta_arbiter(context)
+            reply = deliberation["answer"]
+            provider = "meta-arbiter"
+            model = deliberation["mode"]
+        else:
+            provider, url, model, api_key = configured_provider(request.provider)
+            reply = await ask_model(provider, url, model, api_key, messages)
     except httpx.HTTPError as exc:
         await audit({"type": "model_error", "provider": provider, "conversation_id": conversation_id})
         raise HTTPException(status_code=502, detail=f"Le fournisseur {provider} est injoignable ou a refusé la requête.") from exc
