@@ -52,7 +52,7 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="UNX2 Core API",
-    version="0.2.0",
+    version="0.3.0",
     description="UNX2 core API with the MUSE Omega companion gateway.",
     lifespan=lifespan,
 )
