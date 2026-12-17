@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
-import runtime_core, security_core, tenant_core
+import runtime_core, security_core, tenant_core, neural_bus
 
 ROOT=Path(__file__).resolve().parents[1]
 DB_PATH=Path(os.getenv("UNX2_DB_PATH",ROOT/"data"/"unx2.db"))
@@ -103,7 +103,7 @@ class Handler(BaseHTTPRequestHandler):
   if path in ("/","/index.html"):
    data=(WEB_ROOT/"index.html").read_bytes()
    self.send_response(200); self.send_header("Content-Type","text/html; charset=utf-8"); self.send_header("Content-Length",str(len(data))); self.end_headers(); self.wfile.write(data); return
-  if path=="/health": return self.send_json({"status":"ok","service":"UNX2 Ω / LÉVIATHAN Core","mode":"local-first","external_ai_calls":False,"phase":"SPRINT_004"})
+  if path=="/health": return self.send_json({"status":"ok","service":"UNX2 Ω / LÉVIATHAN Core","mode":"local-first","external_ai_calls":False,"phase":"SPRINT_005","redis_configured":bool(os.getenv("UNX2_REDIS_URL"))})
   if not path.startswith("/api/v1/"): return self.send_json({"error":"not_found"},404)
   ctx=self.authorized()
   if not ctx: return self.send_json({"error":"authentication_or_tenant_membership_required"},401)
@@ -114,6 +114,7 @@ class Handler(BaseHTTPRequestHandler):
    return self.send_json({"platform":"UNX2 Ω","phase":"LEVIATHAN_CORE","tenant_id":tid,"pillars":PILLARS,"worlds":rows("SELECT * FROM worlds ORDER BY name"),"pending_approvals":rows("SELECT id FROM approvals WHERE tenant_id=? AND status='pending'",(tid,)).__len__(),"agents":counts["agents"],"missions":counts["missions"],"memory_records":counts["memory"],"recent_events":rows("SELECT * FROM events WHERE tenant_id=? ORDER BY created_at DESC LIMIT 12",(tid,))})
   if path=="/api/v1/worlds": return self.send_json({"items":rows("SELECT * FROM worlds ORDER BY name")})
   if path=="/api/v1/events": return self.send_json({"items":rows("SELECT * FROM events WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100",(tid,))})
+  if path=="/api/v1/bus/status": return self.send_json(neural_bus.status(connect))
   if path=="/api/v1/bus": return self.send_json({"items":runtime_core.list_bus_events(connect,tenant_id=tid)})
   if path=="/api/v1/approvals": return self.send_json({"items":rows("SELECT * FROM approvals WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100",(tid,))})
   if path=="/api/v1/memory": return self.send_json({"items":runtime_core.list_memory(connect,tenant_id=tid)})
