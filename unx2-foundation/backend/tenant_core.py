@@ -37,5 +37,7 @@ def require_membership(db,username,tenant_id):
 def scoped_select(db,table,tenant_id,order_by="created_at DESC",limit=100):
     if table not in TENANT_TABLES: raise ValueError("table_not_tenant_scoped")
     if not isinstance(tenant_id,str) or not tenant_id: raise ValueError("tenant_id_required")
+    allowed_order={"created_at DESC","created_at ASC","id ASC","id DESC"}
+    if order_by not in allowed_order: raise ValueError("unsupported_order_by")
     limit=max(1,min(int(limit),500))
     return db.execute("SELECT * FROM "+table+" WHERE tenant_id=? ORDER BY "+order_by+" LIMIT ?",(tenant_id,limit)).fetchall()
