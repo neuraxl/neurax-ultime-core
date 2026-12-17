@@ -17,6 +17,14 @@ class RuntimeCoreTests(unittest.TestCase):
     def test_mission_starts_awaiting_approval(self):
         item=runtime_core.create_mission(main.connect,"Build connector","Connect world service")
         self.assertEqual(item["status"],"awaiting_approval")
+    def test_human_approval_updates_mission_state_without_execution(self):
+        mission=runtime_core.create_mission(main.connect,"Reviewed task","Only proceed after approval")
+        approval=main.propose("Mission: Reviewed task","Human review")
+        runtime_core.attach_approval(main.connect,mission["id"],approval["id"])
+        main.decide(approval["id"],"approved")
+        updated=runtime_core.get_mission(main.connect,mission["id"])
+        self.assertEqual(updated["status"],"approved_for_supervised_execution")
+
     def test_event_bus_persists_event(self):
         item=runtime_core.publish(main.connect,"world.created",{"world":"health"},"test")
         found=runtime_core.list_bus_events(main.connect)

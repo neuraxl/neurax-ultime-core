@@ -73,9 +73,6 @@ def decide(approval_id, decision):
                          (decision, now(), approval_id))
         if cur.rowcount != 1:
             return None
-    with connect() as db:
-        db.execute("UPDATE missions SET status=? WHERE approval_id=? AND status='awaiting_approval'",
-                   ("approved_for_supervised_execution" if decision == "approved" else "rejected", approval_id))
     log_event("approval." + decision, f"{approval_id} {decision}")
     return rows("SELECT * FROM approvals WHERE id=?", (approval_id,))[0]
 
