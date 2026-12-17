@@ -114,7 +114,7 @@ class Handler(BaseHTTPRequestHandler):
    return self.send_json({"platform":"UNX2 Ω","phase":"LEVIATHAN_CORE","tenant_id":tid,"pillars":PILLARS,"worlds":rows("SELECT * FROM worlds ORDER BY name"),"pending_approvals":rows("SELECT id FROM approvals WHERE tenant_id=? AND status='pending'",(tid,)).__len__(),"agents":counts["agents"],"missions":counts["missions"],"memory_records":counts["memory"],"recent_events":rows("SELECT * FROM events WHERE tenant_id=? ORDER BY created_at DESC LIMIT 12",(tid,))})
   if path=="/api/v1/worlds": return self.send_json({"items":rows("SELECT * FROM worlds ORDER BY name")})
   if path=="/api/v1/events": return self.send_json({"items":rows("SELECT * FROM events WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100",(tid,))})
-  if path=="/api/v1/bus/status": return self.send_json(neural_bus.status(connect))
+  if path=="/api/v1/bus/status": return self.send_json(neural_bus.status(connect,tenant_id=tid))
   if path=="/api/v1/bus": return self.send_json({"items":runtime_core.list_bus_events(connect,tenant_id=tid)})
   if path=="/api/v1/approvals": return self.send_json({"items":rows("SELECT * FROM approvals WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100",(tid,))})
   if path=="/api/v1/memory": return self.send_json({"items":runtime_core.list_memory(connect,tenant_id=tid)})
