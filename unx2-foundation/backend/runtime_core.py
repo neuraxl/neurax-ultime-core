@@ -1,6 +1,7 @@
 """LÉVIATHAN Ω runtime primitives. Deterministic, local-only, no AI provider calls."""
 from __future__ import annotations
 import json, uuid
+import neural_bus
 from datetime import datetime, timezone
 
 def utcnow():
@@ -18,6 +19,7 @@ def init_schema(db):
     CREATE INDEX IF NOT EXISTS idx_memory_namespace ON memory(namespace,created_at);
     CREATE INDEX IF NOT EXISTS idx_bus_created ON bus_events(created_at);
     """)
+    neural_bus.init_schema(db)
 
 def store_memory(connect, content, namespace="shared", tags=None, tenant_id="tenant-default"):
     if not isinstance(content,str) or not content.strip(): raise ValueError("content is required")
@@ -63,7 +65,10 @@ def list_missions(connect,tenant_id="tenant-default"):
 
 def publish(connect,event_type,payload,source="unknown",tenant_id="tenant-default"):
     item={"id":ident("bus"),"event_type":str(event_type)[:100],"source":str(source)[:100],"payload":payload,"created_at":utcnow(),"tenant_id":tenant_id}
-    with connect() as db: db.execute("INSERT INTO bus_events(id,event_type,source,payload_json,created_at,tenant_id) VALUES(?,?,?,?,?,?)",(item["id"],item["event_type"],item["source"],json.dumps(item["payload"]),item["created_at"],tenant_id))
+    with connect() as db:
+        db.execute("INSERT INTO bus_events(id,event_type,source,payload_json,created_at,tenant_id) VALUES(?,?,?,?,?,?)",(item["id"],item["event_type"],item["source"],json.dumps(item["payload"]),item["created_at"],tenant_id))
+        neural_bus.enqueue(db,tenant_id,item)
+    neural_bus.dispatch_pending(connect)
     return item
 
 def list_bus_events(connect,limit=100,tenant_id="tenant-default"):
