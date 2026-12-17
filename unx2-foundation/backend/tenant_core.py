@@ -1,7 +1,7 @@
 """UNX2 organization registry, membership checks and tenant-scoped query helpers."""
 import sqlite3
 
-TENANT_TABLES=("events","approvals","memory","agents","missions","bus_events","graph_entities","graph_relations")
+TENANT_TABLES=("events","approvals","memory","agents","missions","bus_events")
 DEFAULT_TENANT="tenant-default"
 
 def init_tenant_schema(db):
