@@ -12,6 +12,15 @@ Local-first foundation and supervised control plane for the interconnected digit
 - Provider status endpoint for OpenAI, Anthropic and Google; no provider configured and no external AI calls made.
 - Python standard-library unit tests and GitHub Actions workflow.
 
+## Authentication (local foundation)
+Set these environment variables before starting the service:
+```bash
+export UNX2_BOOTSTRAP_USER=admin
+export UNX2_BOOTSTRAP_PASSWORD='use-a-unique-password-of-14-characters-or-more'
+export UNX2_AUTH_SECRET='generate-at-least-32-random-characters-here'
+```
+The bootstrap admin is created once if the username does not exist. Obtain a bearer token with `POST /api/v1/auth/login` using `{username,password}`. Send `Authorization: Bearer <access_token>` on API requests. Tokens expire after 8 hours. Passwords use PBKDF2-HMAC-SHA256; tokens use HMAC-SHA256. This is a first local identity layer, not a substitute for OIDC, tenant isolation, TLS, rate limiting or production secret management.
+
 ## Run locally
 Requires Python 3.11+.
 ```bash
@@ -31,7 +40,8 @@ Port is bound to loopback. Data persists in the `unx2_data` volume.
 - `GET /health`, `GET /api/v1/overview`
 - `GET /api/v1/worlds`, `GET /api/v1/events`, `GET /api/v1/bus`
 - `GET /api/v1/approvals`, `GET /api/v1/memory`, `GET /api/v1/agents`, `GET /api/v1/missions`
-- `GET /api/v1/identity`, `GET /api/v1/providers`
+- `POST /api/v1/auth/login` (public login endpoint)
+- `GET /api/v1/identity`, `GET /api/v1/providers` (authenticated)
 - `POST /api/v1/events` {kind?, message}
 - `POST /api/v1/memory` {content, namespace?, tags?}
 - `POST /api/v1/agents` {name, role?}
