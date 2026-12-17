@@ -59,3 +59,16 @@ Example request:
 ```
 
 **Runtime boundary:** PIL Ω currently selects profiles and composes instructions. It does not call GPT, Claude or Gemini, execute tools, or deploy artifacts. A provider adapter, authentication/tenant authorization, audit persistence and approval gateway must be integrated and tested before exposing this API beyond a trusted development environment.
+
+
+### META-ARBITER provider boundary
+
+PIL execution is routed through `api/app/meta_arbiter.py`, a provider-neutral adapter contract.
+
+- `GET /api/v1/pil/status` reports whether provider adapters are registered.
+- `POST /api/v1/pil/execute` prepares the selected PIL profiles and dispatches to registered adapters.
+- With no registered provider, execution fails closed with HTTP 503; it never returns a simulated model response.
+- The current registry is intentionally empty. GPT, Claude and Gemini are not connected by this change.
+- Adapter registration must happen in the host application's startup wiring after secrets, tenant authorization, rate limits, privacy controls and provider terms are reviewed.
+
+Candidate responses are returned separately for inspection. Cross-model synthesis, persistent audit storage, tenant-aware authentication and human approval workflows remain follow-on integration work.
