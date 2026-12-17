@@ -53,3 +53,10 @@ Port is bound to loopback. Data persists in the `unx2_data` volume.
 Development foundation, not production-ready. Event bus is a durable SQLite event log, not a distributed broker. Identity is not yet authenticated. Provider adapters are not configured. Mission approval changes state to `approved_for_supervised_execution` but does not execute code or call an external system.
 
 Do not expose publicly. Production gates: OIDC, RBAC/ABAC, tenant isolation, TLS, CSRF, rate limiting, encrypted secrets, migrations, backups, monitoring, retry/dead-letter semantics, broker deployment, threat model, penetration test and recovery runbook.
+
+
+## Multi-tenant migration — Sprint 004 (foundation stage)
+
+Startup now creates an organizations registry, tenant memberships, and tenant_id columns/indexes for events, approvals, memory, agents, missions and the durable event log. Existing records are migrated into the default organization. The bootstrap administrator receives membership in that default organization.
+
+**Important:** this is the schema/migration foundation only. Existing API reads and writes are not yet fully tenant-scoped, so this branch is not safe for multiple organizations or public multi-tenant exposure. The next integration step must derive the active tenant from the authenticated identity and enforce tenant filters on every read, insert, update and approval decision, with cross-tenant isolation tests.
