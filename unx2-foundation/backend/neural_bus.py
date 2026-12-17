@@ -89,11 +89,13 @@ def dead_letter_count(connect):
     with connect() as db:
         return db.execute("SELECT COUNT(*) FROM bus_outbox WHERE status='dead_letter'").fetchone()[0]
 
-def status(connect):
+def status(connect, tenant_id=None):
+    where=" WHERE tenant_id=?" if tenant_id else ""
+    params=(tenant_id,) if tenant_id else ()
     with connect() as db:
         counts={r["status"]:r["n"] for r in db.execute(
-          "SELECT status,COUNT(*) AS n FROM bus_outbox GROUP BY status").fetchall()}
-        oldest=db.execute("SELECT MIN(created_at) FROM bus_outbox WHERE status='pending'").fetchone()[0]
+          "SELECT status,COUNT(*) AS n FROM bus_outbox"+where+" GROUP BY status",params).fetchall()}
+        oldest=db.execute("SELECT MIN(created_at) FROM bus_outbox WHERE status='pending'"+(" AND tenant_id=?" if tenant_id else ""),params).fetchone()[0]
     configured=bool(os.getenv("UNX2_REDIS_URL"))
     return {"transport":"redis-streams" if configured else "sqlite-outbox",
             "redis_configured":configured,"pending":counts.get("pending",0),
