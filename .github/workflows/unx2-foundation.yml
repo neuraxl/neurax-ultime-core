@@ -1,15 +1,9 @@
 name: UNX2 Python Foundation CI
 on:
   pull_request:
-    paths:
-      - "unx2-foundation/**"
-      - ".github/workflows/unx2-foundation.yml"
   push:
     branches:
       - "feat/unx2-omega-foundation-001"
-    paths:
-      - "unx2-foundation/**"
-      - ".github/workflows/unx2-foundation.yml"
 jobs:
   python-tests:
     runs-on: ubuntu-latest
