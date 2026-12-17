@@ -4,8 +4,8 @@ import json, os, sqlite3, uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
-import runtime_core, security_core, tenant_core, neural_bus
+from urllib.parse import urlparse, parse_qs
+import runtime_core, security_core, tenant_core, neural_bus, knowledge_graph
 
 ROOT=Path(__file__).resolve().parents[1]
 DB_PATH=Path(os.getenv("UNX2_DB_PATH",ROOT/"data"/"unx2.db"))
@@ -40,6 +40,7 @@ def init_db():
   """)
   runtime_core.init_schema(db)
   security_core.init_auth_schema(db)
+  knowledge_graph.init_schema(db)
   tenant_core.init_tenant_schema(db)
   security_core.bootstrap_admin(connect,os.getenv("UNX2_BOOTSTRAP_USER"),os.getenv("UNX2_BOOTSTRAP_PASSWORD"))
   for world in WORLDS: db.execute("INSERT OR IGNORE INTO worlds VALUES(?,?,?,?)",world)
@@ -103,7 +104,7 @@ class Handler(BaseHTTPRequestHandler):
   if path in ("/","/index.html"):
    data=(WEB_ROOT/"index.html").read_bytes()
    self.send_response(200); self.send_header("Content-Type","text/html; charset=utf-8"); self.send_header("Content-Length",str(len(data))); self.end_headers(); self.wfile.write(data); return
-  if path=="/health": return self.send_json({"status":"ok","service":"UNX2 Ω / LÉVIATHAN Core","mode":"local-first","external_ai_calls":False,"phase":"SPRINT_005","redis_configured":bool(os.getenv("UNX2_REDIS_URL"))})
+  if path=="/health": return self.send_json({"status":"ok","service":"UNX2 Ω / LÉVIATHAN Core","mode":"local-first","external_ai_calls":False,"phase":"SPRINT_006","redis_configured":bool(os.getenv("UNX2_REDIS_URL"))})
   if not path.startswith("/api/v1/"): return self.send_json({"error":"not_found"},404)
   ctx=self.authorized()
   if not ctx: return self.send_json({"error":"authentication_or_tenant_membership_required"},401)
@@ -118,6 +119,14 @@ class Handler(BaseHTTPRequestHandler):
   if path=="/api/v1/bus": return self.send_json({"items":runtime_core.list_bus_events(connect,tenant_id=tid)})
   if path=="/api/v1/approvals": return self.send_json({"items":rows("SELECT * FROM approvals WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100",(tid,))})
   if path=="/api/v1/memory": return self.send_json({"items":runtime_core.list_memory(connect,tenant_id=tid)})
+  if path=="/api/v1/graph/entities":
+   query=parse_qs(urlparse(self.path).query).get("q",[None])[0]
+   return self.send_json({"items":knowledge_graph.list_entities(connect,tid,query=query)})
+  if path=="/api/v1/graph/relations": return self.send_json({"items":knowledge_graph.list_relations(connect,tid)})
+  if path.startswith("/api/v1/graph/neighborhood/"):
+   entity_id=path.rsplit("/",1)[-1]
+   item=knowledge_graph.neighborhood(connect,tid,entity_id)
+   return self.send_json({"neighborhood":item} if item else {"error":"entity_not_found"},200 if item else 404)
   if path=="/api/v1/agents": return self.send_json({"items":runtime_core.list_agents(connect,tid)})
   if path=="/api/v1/missions": return self.send_json({"items":runtime_core.list_missions(connect,tid)})
   if path=="/api/v1/identity": return self.send_json({"mode":"authenticated-local","authentication":"bearer-token","tenant_isolation":"enforced-per-membership","tenant_id":tid,"role":ctx["role"]})
@@ -145,6 +154,16 @@ class Handler(BaseHTTPRequestHandler):
     if not isinstance(content,str) or not content.strip(): return self.send_json({"error":"content_required"},400)
     item=runtime_core.store_memory(connect,content,data.get("namespace","shared"),data.get("tags",[]),tenant_id=tid)
     log_event("memory.created",item["id"],tid); return self.send_json({"memory":item},201)
+   if path=="/api/v1/graph/entities":
+    entity=knowledge_graph.upsert_entity(connect,tid,data.get("entity_type"),data.get("name"),
+      data.get("description",""),data.get("properties",{}),data.get("source","user"))
+    log_event("graph.entity.upserted",entity["id"],tid)
+    return self.send_json({"entity":entity},201)
+   if path=="/api/v1/graph/relations":
+    relation=knowledge_graph.add_relation(connect,tid,data.get("source_entity_id"),
+      data.get("relation_type"),data.get("target_entity_id"),data.get("evidence",""),data.get("source","user"))
+    log_event("graph.relation.created",relation["id"],tid)
+    return self.send_json({"relation":relation},201)
    if path=="/api/v1/agents":
     name=data.get("name","")
     if not isinstance(name,str) or not name.strip(): return self.send_json({"error":"name_required"},400)
