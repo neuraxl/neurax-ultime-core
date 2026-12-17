@@ -1,4 +1,4 @@
-# UNX2 Ω / LÉVIATHAN Core — Sprint 001–009
+# UNX2 Ω / LÉVIATHAN Core — Sprint 001–010
 
 Local-first supervised control plane for the interconnected digital universe.
 
@@ -19,6 +19,7 @@ Local-first supervised control plane for the interconnected digital universe.
 - Provider-neutral deterministic Meta-Arbiter with transparent scoring, risk flags, human-review thresholds and tenant-scoped decision history.
 - Immutable text/Markdown/JSON artifact vault with append-only versions, SHA-256 integrity checks and tenant isolation.
 - PHd Evidence Core: tenant-scoped source registry, claim hashes, provenance links, admin review history, contradiction flags and verified artifact/graph references.
+- OODA Intelligence Core: structured observation/orientation/decision/action-proposal cycles, tenant-checked evidence and artifact references, and mandatory approval; no automatic execution.
 
 ## Local setup
 Requires Python 3.11+.
@@ -67,9 +68,9 @@ The gateway validates the signed token and server-side membership, then subscrib
 ## API outline
 - `GET /health`
 - `GET /api/v1/overview`, `/worlds`, `/events`, `/bus`, `/bus/status`
-- `GET /api/v1/approvals`, `/memory`, `/agents`, `/missions`, `/identity`, `/providers`, `/graph/entities`, `/graph/relations`, `/graph/neighborhood/{entity_id}`, `/arbiter/runs`, `/arbiter/runs/{id}`, `/artifacts`, `/artifacts/{id}`, `/artifacts/verify/{id}`, `/evidence/sources`, `/evidence/claims`, `/evidence/claims/{id}`
+- `GET /api/v1/approvals`, `/memory`, `/agents`, `/missions`, `/identity`, `/providers`, `/graph/entities`, `/graph/relations`, `/graph/neighborhood/{entity_id}`, `/arbiter/runs`, `/arbiter/runs/{id}`, `/artifacts`, `/artifacts/{id}`, `/artifacts/verify/{id}`, `/evidence/sources`, `/evidence/claims`, `/evidence/claims/{id}`, `/ooda/cycles`, `/ooda/cycles/{id}`
 - `POST /api/v1/auth/login`
-- `POST /api/v1/events`, `/memory`, `/agents`, `/missions`, `/ooda/proposals`, `/graph/entities`, `/graph/relations`, `/arbiter/evaluate`, `/artifacts`, `/evidence/sources`, `/evidence/claims`, `/evidence/links`, `/evidence/claims/{id}/review`
+- `POST /api/v1/events`, `/memory`, `/agents`, `/missions`, `/ooda/proposals`, `/graph/entities`, `/graph/relations`, `/arbiter/evaluate`, `/artifacts`, `/evidence/sources`, `/evidence/claims`, `/evidence/links`, `/evidence/claims/{id}/review`, `/ooda/cycles`
 - `POST /api/v1/approvals/{id}/decision`
 
 All API data paths require authentication and organization membership, except the login endpoint. World registry and provider status are platform metadata, not tenant-owned records.
@@ -132,6 +133,10 @@ Example:
 - `GET /api/v1/evidence/sources`, `GET /api/v1/evidence/claims` and `GET /api/v1/evidence/claims/{id}` return tenant-scoped provenance and review history.
 - `POST /api/v1/evidence/claims/{id}/review` is admin-only and appends reviewer, rationale and status transition (`verified`, `contradicted`, `revoked`, `unverified`). Verification/contradiction requires a linked source.
 - Checks are deterministic and local. No model interprets sources, checks external URLs, proves source quality or establishes scientific truth. Human review remains mandatory.
+
+## OODA INTELLIGENCE CORE Ω — supervised decision cycles
+
+`POST /api/v1/ooda/cycles` requires `observation` and `orientation` objects, a `decision` and a `proposed_action`. Optional evidence claim IDs, Meta-Arbiter run IDs and Artifact Vault IDs are validated within the same tenant; artifact integrity is checked. Every cycle creates a pending approval record and begins as `awaiting_approval`. `GET /api/v1/ooda/cycles` lists cycles; `GET /api/v1/ooda/cycles/{id}` retrieves one. An approved cycle becomes `approved_for_supervised_execution`; a rejected cycle becomes `rejected`. Approval never executes the action: `execution` remains `not_started`. This module records the operator's observation, orientation and decision; it does not infer, browse, execute tools or run agents.
 
 ## Operational truth and safety limits
 - Redis Streams is optional and is not active unless `UNX2_REDIS_URL` is configured.

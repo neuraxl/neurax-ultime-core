@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
-import runtime_core, security_core, tenant_core, neural_bus, knowledge_graph, meta_arbiter, artifact_vault, evidence_core
+import runtime_core, security_core, tenant_core, neural_bus, knowledge_graph, meta_arbiter, artifact_vault, evidence_core, ooda_core
 
 ROOT=Path(__file__).resolve().parents[1]
 DB_PATH=Path(os.getenv("UNX2_DB_PATH",ROOT/"data"/"unx2.db"))
@@ -44,6 +44,7 @@ def init_db():
   meta_arbiter.init_schema(db)
   artifact_vault.init_schema(db)
   evidence_core.init_schema(db)
+  ooda_core.init_schema(db)
   tenant_core.init_tenant_schema(db)
   security_core.bootstrap_admin(connect,os.getenv("UNX2_BOOTSTRAP_USER"),os.getenv("UNX2_BOOTSTRAP_PASSWORD"))
   for world in WORLDS: db.execute("INSERT OR IGNORE INTO worlds VALUES(?,?,?,?)",world)
@@ -107,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
   if path in ("/","/index.html"):
    data=(WEB_ROOT/"index.html").read_bytes()
    self.send_response(200); self.send_header("Content-Type","text/html; charset=utf-8"); self.send_header("Content-Length",str(len(data))); self.end_headers(); self.wfile.write(data); return
-  if path=="/health": return self.send_json({"status":"ok","service":"UNX2 Ω / LÉVIATHAN Core","mode":"local-first","external_ai_calls":False,"phase":"SPRINT_009","redis_configured":bool(os.getenv("UNX2_REDIS_URL"))})
+  if path=="/health": return self.send_json({"status":"ok","service":"UNX2 Ω / LÉVIATHAN Core","mode":"local-first","external_ai_calls":False,"phase":"SPRINT_010","redis_configured":bool(os.getenv("UNX2_REDIS_URL"))})
   if not path.startswith("/api/v1/"): return self.send_json({"error":"not_found"},404)
   ctx=self.authorized()
   if not ctx: return self.send_json({"error":"authentication_or_tenant_membership_required"},401)
@@ -150,6 +151,10 @@ class Handler(BaseHTTPRequestHandler):
   if path.startswith("/api/v1/evidence/claims/"):
    cid=path.split("/")[-1]; item=evidence_core.get_claim(connect,tid,cid)
    return self.send_json({"claim":item} if item else {"error":"claim_not_found"},200 if item else 404)
+  if path=="/api/v1/ooda/cycles": return self.send_json({"items":ooda_core.list_cycles(connect,tid)})
+  if path.startswith("/api/v1/ooda/cycles/"):
+   item=ooda_core.get_cycle(connect,tid,path.rsplit("/",1)[-1])
+   return self.send_json({"cycle":item} if item else {"error":"cycle_not_found"},200 if item else 404)
   if path=="/api/v1/identity": return self.send_json({"mode":"authenticated-local","authentication":"bearer-token","tenant_isolation":"enforced-per-membership","tenant_id":tid,"role":ctx["role"]})
   if path=="/api/v1/providers": return self.send_json({"providers":[{"id":"openai","status":"not_configured"},{"id":"anthropic","status":"not_configured"},{"id":"google","status":"not_configured"}],"external_calls_enabled":False})
   return self.send_json({"error":"not_found"},404)
@@ -204,6 +209,12 @@ class Handler(BaseHTTPRequestHandler):
     cid=path.split("/")[-2]; item=evidence_core.review_claim(connect,tid,cid,ctx["username"],data.get("decision"),data.get("rationale"))
     if item is None:return self.send_json({"error":"claim_not_found"},404)
     log_event("evidence.claim.reviewed",cid+":"+item["status"],tid); return self.send_json({"claim":item})
+   if path=="/api/v1/ooda/cycles":
+    cycle=ooda_core.create_cycle(connect,tid,ctx["username"],data)
+    approval=propose("OODA: "+cycle["decision"],"Proposed action: "+cycle["proposed_action"]+" | Cycle: "+cycle["id"],tid)
+    cycle=ooda_core.attach_approval(connect,tid,cycle["id"],approval["id"])
+    log_event("ooda.cycle.created",cycle["id"],tid)
+    return self.send_json({"cycle":cycle,"approval":approval,"execution":"not_started"},201)
    if path=="/api/v1/arbiter/evaluate":
     run=meta_arbiter.create_run(connect,tid,ctx["username"],data.get("candidates"),data.get("mode","comparison"))
     log_event("arbiter.evaluated",run["id"],tid)
