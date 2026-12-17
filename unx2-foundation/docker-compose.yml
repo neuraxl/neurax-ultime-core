@@ -1,0 +1,15 @@
+services:
+  unx2-foundation:
+    build: .
+    container_name: unx2-foundation
+    restart: unless-stopped
+    environment:
+      UNX2_HOST: 0.0.0.0
+      UNX2_PORT: 8088
+      UNX2_DB_PATH: /app/data/unx2.db
+    ports:
+      - "127.0.0.1:8088:8088"
+    volumes:
+      - unx2_data:/app/data
+volumes:
+  unx2_data:
