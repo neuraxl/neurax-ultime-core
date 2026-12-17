@@ -29,7 +29,7 @@ def create_source(connect,tid,user,data):
  published=data.get("published_at")
  if published is not None and not isinstance(published,str): raise ValueError("published_at_invalid")
  sid=ident("src"); stamp=now()
- with connect() as db: db.execute("INSERT INTO evidence_sources VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,?,?)",(sid,tid,st,title,locator,publisher,published,stamp,cls,reliability,user,stamp,notes))
+ with connect() as db: db.execute("INSERT INTO evidence_sources VALUES(?,?,?,?,?,?,?,?,?,'active',?,?,?)",(sid,tid,st,title,locator,publisher,published,stamp,cls,reliability,user,stamp,notes))
  return get_source(connect,tid,sid)
 def get_source(connect,tid,sid):
  with connect() as db:r=db.execute("SELECT * FROM evidence_sources WHERE id=? AND tenant_id=?",(sid,tid)).fetchone()
