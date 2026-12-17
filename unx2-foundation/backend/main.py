@@ -72,6 +72,7 @@ def decide(approval_id,decision,tenant_id=tenant_core.DEFAULT_TENANT):
   if cur.rowcount!=1: return None
   db.execute("UPDATE missions SET status=? WHERE approval_id=? AND tenant_id=? AND status='awaiting_approval'",("approved_for_supervised_execution" if decision=="approved" else "rejected",approval_id,tenant_id))
  log_event("approval."+decision,approval_id+" "+decision,tenant_id)
+ ooda_core.set_approval_result(connect,tenant_id,approval_id,decision)
  return rows("SELECT * FROM approvals WHERE id=? AND tenant_id=?",(approval_id,tenant_id))[0]
 
 class Handler(BaseHTTPRequestHandler):
