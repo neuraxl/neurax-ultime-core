@@ -45,20 +45,20 @@ def init_db():
   tenant_core.init_tenant_schema(db)
   security_core.bootstrap_admin(connect, os.getenv('UNX2_BOOTSTRAP_USER'), os.getenv('UNX2_BOOTSTRAP_PASSWORD'))
   for world in WORLDS: db.execute("INSERT OR IGNORE INTO worlds VALUES(?,?,?,?)",world)
-  db.execute("INSERT OR IGNORE INTO events VALUES(?,?,?,?)",("evt-foundation","system","UNX2 Ω Foundation initialized",now()))
+  db.execute("INSERT OR IGNORE INTO events(id,kind,message,created_at) VALUES(?,?,?,?)",("evt-foundation","system","UNX2 Ω Foundation initialized",now()))
 
 def rows(sql,params=()):
  with connect() as db: return [dict(r) for r in db.execute(sql,params).fetchall()]
 
 def log_event(kind,message):
  item={"id":"evt-"+uuid.uuid4().hex[:12],"kind":str(kind)[:100],"message":str(message)[:500],"created_at":now()}
- with connect() as db: db.execute("INSERT INTO events VALUES(?,?,?,?)",(item["id"],item["kind"],item["message"],item["created_at"]))
+ with connect() as db: db.execute("INSERT INTO events(id,kind,message,created_at) VALUES(?,?,?,?)",(item["id"],item["kind"],item["message"],item["created_at"]))
  runtime_core.publish(connect,item["kind"],item["message"],source="control-plane")
  return item
 
 def propose(title,detail):
  aid="apr-"+uuid.uuid4().hex[:12]
- with connect() as db: db.execute("INSERT INTO approvals VALUES(?,?,?,?,?,NULL)",(aid,title[:160],detail[:1000],"pending",now()))
+ with connect() as db: db.execute("INSERT INTO approvals(id,title,detail,status,created_at,decided_at) VALUES(?,?,?,?,?,NULL)",(aid,title[:160],detail[:1000],"pending",now()))
  log_event("ooda.proposal","Approval required: "+title)
  return rows("SELECT * FROM approvals WHERE id=?",(aid,))[0]
 
