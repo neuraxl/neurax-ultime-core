@@ -1,4 +1,4 @@
-# UNX2 Ω / LÉVIATHAN Core — Sprint 001–006
+# UNX2 Ω / LÉVIATHAN Core — Sprint 001–007
 
 Local-first supervised control plane for the interconnected digital universe.
 
@@ -16,6 +16,7 @@ Local-first supervised control plane for the interconnected digital universe.
 - Optional WebSocket gateway that authenticates the first message and verifies organization membership before subscribing.
 - Deterministic knowledge graph with tenant-isolated entities, typed relations, evidence/source provenance and one-hop neighborhood lookup.
 - Authenticated graph API for entity upsert, relation creation, search, listing and neighborhood retrieval.
+- Provider-neutral deterministic Meta-Arbiter with transparent scoring, risk flags, human-review thresholds and tenant-scoped decision history.
 
 ## Local setup
 Requires Python 3.11+.
@@ -64,9 +65,9 @@ The gateway validates the signed token and server-side membership, then subscrib
 ## API outline
 - `GET /health`
 - `GET /api/v1/overview`, `/worlds`, `/events`, `/bus`, `/bus/status`
-- `GET /api/v1/approvals`, `/memory`, `/agents`, `/missions`, `/identity`, `/providers`, `/graph/entities`, `/graph/relations`, `/graph/neighborhood/{entity_id}`
+- `GET /api/v1/approvals`, `/memory`, `/agents`, `/missions`, `/identity`, `/providers`, `/graph/entities`, `/graph/relations`, `/graph/neighborhood/{entity_id}`, `/arbiter/runs`, `/arbiter/runs/{id}`
 - `POST /api/v1/auth/login`
-- `POST /api/v1/events`, `/memory`, `/agents`, `/missions`, `/ooda/proposals`, `/graph/entities`, `/graph/relations`
+- `POST /api/v1/events`, `/memory`, `/agents`, `/missions`, `/ooda/proposals`, `/graph/entities`, `/graph/relations`, `/arbiter/evaluate`
 - `POST /api/v1/approvals/{id}/decision`
 
 All API data paths require authentication and organization membership, except the login endpoint. World registry and provider status are platform metadata, not tenant-owned records.
@@ -88,11 +89,29 @@ Create or update an entity with `POST /api/v1/graph/entities`:
 
 Create a typed relation with `POST /api/v1/graph/relations` using `source_entity_id`, `relation_type`, `target_entity_id`, optional `evidence` and `source`. Entity names are normalized for case and whitespace within each tenant. Cross-tenant endpoints are rejected. `GET /api/v1/graph/entities?q=...` searches the current tenant; neighborhood lookup returns the selected entity and its directly connected entities. No automatic AI extraction is performed.
 
+
+## META-ARBITER Ω — deterministic comparison
+
+`POST /api/v1/arbiter/evaluate` accepts 2–8 candidate records. Each candidate supplies `source`, `answer`, optional `evidence` string references, `completeness` from 0 to 1, and optional `risk_flags`. The deterministic v1 score is transparent: completeness contributes up to 40 points, up to five declared evidence references contribute 8 points each, and the safety component starts at 20 points and is reduced by 15 per declared risk flag (floor zero). A leading score below 60, any risk flag on the leader, or a margin below 10 requires human review.
+
+`GET /api/v1/arbiter/runs` lists the current tenant's saved comparisons; `GET /api/v1/arbiter/runs/{id}` retrieves one. Every run is stored with tenant scope and caller identity. The service does not call GPT, Claude, Gemini, or any other provider; candidate answers are supplied by the caller. Evidence references and completeness are declarations, not independently verified facts. Scores are triage aids, not truth probabilities or autonomous approvals. No consequential action is executed.
+
+Example request:
+```json
+{
+  "mode": "comparison",
+  "candidates": [
+    {"source":"model-a","answer":"Candidate response A","evidence":["source-1","source-2"],"completeness":0.9,"risk_flags":[]},
+    {"source":"model-b","answer":"Candidate response B","evidence":["source-3"],"completeness":0.7,"risk_flags":["unverified-claim"]}
+  ]
+}
+```
+
 ## Operational truth and safety limits
 - Redis Streams is optional and is not active unless `UNX2_REDIS_URL` is configured.
 - WebSocket gateway is a separate optional process, not automatically started by the HTTP API.
 - SQLite remains the graph source of truth in this sprint. The graph schema and API are implemented, but no Neo4j server or synchronization adapter is connected yet.
-- No GPT, Claude or Gemini provider is configured; external AI calls remain disabled.
+- No GPT, Claude or Gemini provider is configured; external AI calls remain disabled. Meta-Arbiter currently compares caller-supplied candidates only; provider adapters and live multi-model orchestration are not connected.
 - Agent registry is metadata only. Missions are not executed; approval changes state only.
 - The WebSocket gateway currently supports authenticated one-way event delivery, not client commands. Redis Streams retention is capped per tenant stream; replay from the beginning and consumer-group acknowledgement are not yet implemented.
 
