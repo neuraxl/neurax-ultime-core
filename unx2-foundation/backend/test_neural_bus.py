@@ -66,6 +66,7 @@ class WebSocketTenantAuthTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
         main.DB_PATH=Path(self.tmp.name)/"ws.db"
+        websocket_gateway.DB_PATH=main.DB_PATH
         main.init_db()
         self.secret="z"*40
         os.environ["UNX2_AUTH_SECRET"]=self.secret
