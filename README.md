@@ -36,3 +36,26 @@ Before enabling commercial workflows, implement and test:
 ## Security notice
 
 This Compose configuration is for local development only. Do not deploy with example credentials or expose the API publicly until production secrets, authentication, TLS, network policy, backups, migrations, and monitoring are configured. No external AI, email, CRM, payment, or creative provider is claimed to be connected.
+
+
+## PROMPT INTELLIGENCE LAYER (PIL Ω)
+
+The FastAPI service includes a provider-neutral PIL Ω prompt preparation layer with five profiles: PhD, No AI, Red Team, Artifact and OODA.
+
+- `GET /api/v1/pil/status` reports module and provider-connection status.
+- `POST /api/v1/pil/prepare` prepares a governed prompt envelope.
+- Set `PIL_ENABLED=false` to disable the module without disabling the API.
+- Use request mode `auto` for task-based selection, `all` to explicitly activate all five profiles, or `custom` with a list of profile keys.
+
+Example request:
+
+```json
+{
+  "task": "Research, challenge and build a secure project plan",
+  "mode": "all",
+  "profiles": [],
+  "output_format": "structured"
+}
+```
+
+**Runtime boundary:** PIL Ω currently selects profiles and composes instructions. It does not call GPT, Claude or Gemini, execute tools, or deploy artifacts. A provider adapter, authentication/tenant authorization, audit persistence and approval gateway must be integrated and tested before exposing this API beyond a trusted development environment.
