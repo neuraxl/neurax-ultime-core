@@ -23,7 +23,7 @@ class EvidenceCoreTests(unittest.TestCase):
   self.assertTrue(x["conflict_detected"]);self.assertEqual(x["status"],"review_required")
  def test_tenant_isolation(self):
   s=self.source();c=self.claim()
-  with self.assertRaisesRegex(ValueError,"source_not_found_in_tenant"):evidence_core.add_link(main.connect,"tenant-b","bob",c["id"],s["id"],"supports")
+  with self.assertRaisesRegex(ValueError,"claim_not_found_in_tenant"):evidence_core.add_link(main.connect,"tenant-b","bob",c["id"],s["id"],"supports")
   self.assertIsNone(evidence_core.get_claim(main.connect,"tenant-b",c["id"]));self.assertEqual(evidence_core.list_sources(main.connect,"tenant-b"),[])
  def test_artifact_and_graph_refs_same_tenant(self):
   a=artifact_vault.create(main.connect,"tenant-a","alice","proof.md","Evidence","markdown")
