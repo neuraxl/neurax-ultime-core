@@ -68,7 +68,6 @@ def publish(connect,event_type,payload,source="unknown",tenant_id="tenant-defaul
     with connect() as db:
         db.execute("INSERT INTO bus_events(id,event_type,source,payload_json,created_at,tenant_id) VALUES(?,?,?,?,?,?)",(item["id"],item["event_type"],item["source"],json.dumps(item["payload"]),item["created_at"],tenant_id))
         neural_bus.enqueue(db,tenant_id,item)
-    neural_bus.dispatch_pending(connect)
     return item
 
 def list_bus_events(connect,limit=100,tenant_id="tenant-default"):
