@@ -19,53 +19,53 @@ def init_schema(db):
     CREATE INDEX IF NOT EXISTS idx_bus_created ON bus_events(created_at);
     """)
 
-def store_memory(connect, content, namespace="shared", tags=None):
+def store_memory(connect, content, namespace="shared", tags=None, tenant_id="tenant-default"):
     if not isinstance(content,str) or not content.strip(): raise ValueError("content is required")
     if not isinstance(namespace,str) or not namespace.strip(): raise ValueError("namespace is required")
     tags = tags if isinstance(tags,list) else []
-    item={"id":ident("mem"),"namespace":namespace[:80],"content":content[:10000],"tags":tags[:20],"created_at":utcnow()}
+    item={"id":ident("mem"),"namespace":namespace[:80],"content":content[:10000],"tags":tags[:20],"created_at":utcnow(),"tenant_id":tenant_id}
     with connect() as db:
-        db.execute("INSERT INTO memory(id,namespace,content,tags_json,created_at) VALUES(?,?,?,?,?)",(item["id"],item["namespace"],item["content"],json.dumps(item["tags"]),item["created_at"]))
+        db.execute("INSERT INTO memory(id,namespace,content,tags_json,created_at,tenant_id) VALUES(?,?,?,?,?,?)",(item["id"],item["namespace"],item["content"],json.dumps(item["tags"]),item["created_at"],tenant_id))
     return item
 
-def list_memory(connect, namespace=None):
+def list_memory(connect, namespace=None, tenant_id="tenant-default"):
     with connect() as db:
         if namespace:
-            rows=db.execute("SELECT * FROM memory WHERE namespace=? ORDER BY created_at DESC LIMIT 100",(namespace,)).fetchall()
+            rows=db.execute("SELECT * FROM memory WHERE namespace=? AND tenant_id=? ORDER BY created_at DESC LIMIT 100",(namespace,tenant_id)).fetchall()
         else:
-            rows=db.execute("SELECT * FROM memory ORDER BY created_at DESC LIMIT 100").fetchall()
-    return [{"id":r["id"],"namespace":r["namespace"],"content":r["content"],"tags":json.loads(r["tags_json"]),"created_at":r["created_at"]} for r in rows]
+            rows=db.execute("undefined").fetchall()
+    return [{"id":r["id"],"namespace":r["namespace"],"content":r["content"],"tags":json.loads(r["tags_json"]),"created_at":r["created_at"],"tenant_id":r["tenant_id"]} for r in rows]
 
-def register_agent(connect,name,role="worker"):
-    item={"id":ident("agt"),"name":name[:100],"role":role[:60],"status":"registered","created_at":utcnow()}
-    with connect() as db: db.execute("INSERT INTO agents(id,name,role,status,created_at) VALUES(?,?,?,?,?)",(item["id"],item["name"],item["role"],item["status"],item["created_at"]))
+def register_agent(connect,name,role="worker",tenant_id="tenant-default"):
+    item={"id":ident("agt"),"name":name[:100],"role":role[:60],"status":"registered","created_at":utcnow(),"tenant_id":tenant_id}
+    with connect() as db: db.execute("INSERT INTO agents(id,name,role,status,created_at,tenant_id) VALUES(?,?,?,?,?,?)",(item["id"],item["name"],item["role"],item["status"],item["created_at"],tenant_id))
     return item
 
-def list_agents(connect):
-    with connect() as db: rows=db.execute("SELECT * FROM agents ORDER BY created_at DESC").fetchall()
+def list_agents(connect,tenant_id="tenant-default"):
+    with connect() as db: rows=db.execute("SELECT * FROM agents WHERE tenant_id=? ORDER BY created_at DESC",(tenant_id,)).fetchall()
     return [dict(r) for r in rows]
 
-def create_mission(connect,title,objective):
-    item={"id":ident("msn"),"title":title[:160],"objective":objective[:2000],"status":"awaiting_approval","approval_id":None,"created_at":utcnow()}
-    with connect() as db: db.execute("INSERT INTO missions(id,title,objective,status,approval_id,created_at) VALUES(?,?,?,?,?,?)",tuple(item.values()))
+def create_mission(connect,title,objective,tenant_id="tenant-default"):
+    item={"id":ident("msn"),"title":title[:160],"objective":objective[:2000],"status":"awaiting_approval","approval_id":None,"created_at":utcnow(),"tenant_id":tenant_id}
+    with connect() as db: db.execute("INSERT INTO missions(id,title,objective,status,approval_id,created_at,tenant_id) VALUES(?,?,?,?,?,?,?)",(item["id"],item["title"],item["objective"],item["status"],item["approval_id"],item["created_at"],tenant_id))
     return item
 
-def attach_approval(connect,mission_id,approval_id):
-    with connect() as db: db.execute("UPDATE missions SET approval_id=? WHERE id=?",(approval_id,mission_id))
+def attach_approval(connect,mission_id,approval_id,tenant_id="tenant-default"):
+    with connect() as db: db.execute("UPDATE missions SET approval_id=? WHERE id=? AND tenant_id=?",(approval_id,mission_id,tenant_id))
 
-def get_mission(connect,mission_id):
-    with connect() as db: row=db.execute("SELECT * FROM missions WHERE id=?",(mission_id,)).fetchone()
+def get_mission(connect,mission_id,tenant_id="tenant-default"):
+    with connect() as db: row=db.execute("SELECT * FROM missions WHERE id=? AND tenant_id=?",(mission_id,tenant_id)).fetchone()
     return dict(row) if row else None
 
-def list_missions(connect):
-    with connect() as db: rows=db.execute("SELECT * FROM missions ORDER BY created_at DESC LIMIT 100").fetchall()
+def list_missions(connect,tenant_id="tenant-default"):
+    with connect() as db: rows=db.execute("SELECT * FROM missions WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100",(tenant_id,)).fetchall()
     return [dict(r) for r in rows]
 
-def publish(connect,event_type,payload,source="unknown"):
-    item={"id":ident("bus"),"event_type":str(event_type)[:100],"source":str(source)[:100],"payload":payload,"created_at":utcnow()}
-    with connect() as db: db.execute("INSERT INTO bus_events(id,event_type,source,payload_json,created_at) VALUES(?,?,?,?,?)",(item["id"],item["event_type"],item["source"],json.dumps(item["payload"]),item["created_at"]))
+def publish(connect,event_type,payload,source="unknown",tenant_id="tenant-default"):
+    item={"id":ident("bus"),"event_type":str(event_type)[:100],"source":str(source)[:100],"payload":payload,"created_at":utcnow(),"tenant_id":tenant_id}
+    with connect() as db: db.execute("INSERT INTO bus_events(id,event_type,source,payload_json,created_at,tenant_id) VALUES(?,?,?,?,?,?)",(item["id"],item["event_type"],item["source"],json.dumps(item["payload"]),item["created_at"],tenant_id))
     return item
 
-def list_bus_events(connect,limit=100):
-    with connect() as db: rows=db.execute("SELECT * FROM bus_events ORDER BY created_at DESC LIMIT ?",(max(1,min(int(limit),500)),)).fetchall()
-    return [{"id":r["id"],"event_type":r["event_type"],"source":r["source"],"payload":json.loads(r["payload_json"]),"created_at":r["created_at"]} for r in rows]
+def list_bus_events(connect,limit=100,tenant_id="tenant-default"):
+    with connect() as db: rows=db.execute("SELECT * FROM bus_events WHERE tenant_id=? ORDER BY created_at DESC LIMIT ?",(tenant_id,max(1,min(int(limit),500)))).fetchall()
+    return [{"id":r["id"],"event_type":r["event_type"],"source":r["source"],"payload":json.loads(r["payload_json"]),"created_at":r["created_at"],"tenant_id":r["tenant_id"]} for r in rows]
