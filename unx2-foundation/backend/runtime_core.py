@@ -25,7 +25,7 @@ def store_memory(connect, content, namespace="shared", tags=None):
     tags = tags if isinstance(tags,list) else []
     item={"id":ident("mem"),"namespace":namespace[:80],"content":content[:10000],"tags":tags[:20],"created_at":utcnow()}
     with connect() as db:
-        db.execute("INSERT INTO memory VALUES(?,?,?,?,?)",(item["id"],item["namespace"],item["content"],json.dumps(item["tags"]),item["created_at"]))
+        db.execute("INSERT INTO memory(id,namespace,content,tags_json,created_at) VALUES(?,?,?,?,?)",(item["id"],item["namespace"],item["content"],json.dumps(item["tags"]),item["created_at"]))
     return item
 
 def list_memory(connect, namespace=None):
@@ -38,7 +38,7 @@ def list_memory(connect, namespace=None):
 
 def register_agent(connect,name,role="worker"):
     item={"id":ident("agt"),"name":name[:100],"role":role[:60],"status":"registered","created_at":utcnow()}
-    with connect() as db: db.execute("INSERT INTO agents VALUES(?,?,?,?,?)",(item["id"],item["name"],item["role"],item["status"],item["created_at"]))
+    with connect() as db: db.execute("INSERT INTO agents(id,name,role,status,created_at) VALUES(?,?,?,?,?)",(item["id"],item["name"],item["role"],item["status"],item["created_at"]))
     return item
 
 def list_agents(connect):
@@ -47,7 +47,7 @@ def list_agents(connect):
 
 def create_mission(connect,title,objective):
     item={"id":ident("msn"),"title":title[:160],"objective":objective[:2000],"status":"awaiting_approval","approval_id":None,"created_at":utcnow()}
-    with connect() as db: db.execute("INSERT INTO missions VALUES(?,?,?,?,?,?)",tuple(item.values()))
+    with connect() as db: db.execute("INSERT INTO missions(id,title,objective,status,approval_id,created_at) VALUES(?,?,?,?,?,?)",tuple(item.values()))
     return item
 
 def attach_approval(connect,mission_id,approval_id):
@@ -63,7 +63,7 @@ def list_missions(connect):
 
 def publish(connect,event_type,payload,source="unknown"):
     item={"id":ident("bus"),"event_type":str(event_type)[:100],"source":str(source)[:100],"payload":payload,"created_at":utcnow()}
-    with connect() as db: db.execute("INSERT INTO bus_events VALUES(?,?,?,?,?)",(item["id"],item["event_type"],item["source"],json.dumps(item["payload"]),item["created_at"]))
+    with connect() as db: db.execute("INSERT INTO bus_events(id,event_type,source,payload_json,created_at) VALUES(?,?,?,?,?)",(item["id"],item["event_type"],item["source"],json.dumps(item["payload"]),item["created_at"]))
     return item
 
 def list_bus_events(connect,limit=100):
