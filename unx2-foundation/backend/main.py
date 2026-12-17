@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
-import runtime_core, security_core, tenant_core, neural_bus, knowledge_graph, meta_arbiter, artifact_vault
+import runtime_core, security_core, tenant_core, neural_bus, knowledge_graph, meta_arbiter, artifact_vault, evidence_core
 
 ROOT=Path(__file__).resolve().parents[1]
 DB_PATH=Path(os.getenv("UNX2_DB_PATH",ROOT/"data"/"unx2.db"))
@@ -43,6 +43,7 @@ def init_db():
   knowledge_graph.init_schema(db)
   meta_arbiter.init_schema(db)
   artifact_vault.init_schema(db)
+  evidence_core.init_schema(db)
   tenant_core.init_tenant_schema(db)
   security_core.bootstrap_admin(connect,os.getenv("UNX2_BOOTSTRAP_USER"),os.getenv("UNX2_BOOTSTRAP_PASSWORD"))
   for world in WORLDS: db.execute("INSERT OR IGNORE INTO worlds VALUES(?,?,?,?)",world)
@@ -106,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
   if path in ("/","/index.html"):
    data=(WEB_ROOT/"index.html").read_bytes()
    self.send_response(200); self.send_header("Content-Type","text/html; charset=utf-8"); self.send_header("Content-Length",str(len(data))); self.end_headers(); self.wfile.write(data); return
-  if path=="/health": return self.send_json({"status":"ok","service":"UNX2 Ω / LÉVIATHAN Core","mode":"local-first","external_ai_calls":False,"phase":"SPRINT_008","redis_configured":bool(os.getenv("UNX2_REDIS_URL"))})
+  if path=="/health": return self.send_json({"status":"ok","service":"UNX2 Ω / LÉVIATHAN Core","mode":"local-first","external_ai_calls":False,"phase":"SPRINT_009","redis_configured":bool(os.getenv("UNX2_REDIS_URL"))})
   if not path.startswith("/api/v1/"): return self.send_json({"error":"not_found"},404)
   ctx=self.authorized()
   if not ctx: return self.send_json({"error":"authentication_or_tenant_membership_required"},401)
@@ -144,6 +145,11 @@ class Handler(BaseHTTPRequestHandler):
   if path.startswith("/api/v1/artifacts/"):
    item=artifact_vault.get(connect,tid,path.rsplit("/",1)[-1])
    return self.send_json({"artifact":item} if item else {"error":"artifact_not_found"},200 if item else 404)
+  if path=="/api/v1/evidence/sources": return self.send_json({"items":evidence_core.list_sources(connect,tid)})
+  if path=="/api/v1/evidence/claims": return self.send_json({"items":evidence_core.list_claims(connect,tid)})
+  if path.startswith("/api/v1/evidence/claims/"):
+   cid=path.split("/")[-1]; item=evidence_core.get_claim(connect,tid,cid)
+   return self.send_json({"claim":item} if item else {"error":"claim_not_found"},200 if item else 404)
   if path=="/api/v1/identity": return self.send_json({"mode":"authenticated-local","authentication":"bearer-token","tenant_isolation":"enforced-per-membership","tenant_id":tid,"role":ctx["role"]})
   if path=="/api/v1/providers": return self.send_json({"providers":[{"id":"openai","status":"not_configured"},{"id":"anthropic","status":"not_configured"},{"id":"google","status":"not_configured"}],"external_calls_enabled":False})
   return self.send_json({"error":"not_found"},404)
@@ -184,6 +190,20 @@ class Handler(BaseHTTPRequestHandler):
       data.get("format","text"),data.get("metadata",{}))
     log_event("artifact.created",item["id"],tid)
     return self.send_json({"artifact":item},201)
+   if path=="/api/v1/evidence/sources":
+    item=evidence_core.create_source(connect,tid,ctx["username"],data); log_event("evidence.source.created",item["id"],tid)
+    return self.send_json({"source":item},201)
+   if path=="/api/v1/evidence/claims":
+    item=evidence_core.create_claim(connect,tid,ctx["username"],data.get("claim_text")); log_event("evidence.claim.created",item["id"],tid)
+    return self.send_json({"claim":item},201)
+   if path=="/api/v1/evidence/links":
+    item=evidence_core.add_link(connect,tid,ctx["username"],data.get("claim_id"),data.get("source_id"),data.get("relation"),data.get("rationale",""),data.get("artifact_id"),data.get("graph_entity_id"))
+    log_event("evidence.link.created",data.get("claim_id",""),tid); return self.send_json({"claim":item},201)
+   if path.startswith("/api/v1/evidence/claims/") and path.endswith("/review"):
+    if ctx["role"]!="admin": return self.send_json({"error":"admin_review_required"},403)
+    cid=path.split("/")[-2]; item=evidence_core.review_claim(connect,tid,cid,ctx["username"],data.get("decision"),data.get("rationale"))
+    if item is None:return self.send_json({"error":"claim_not_found"},404)
+    log_event("evidence.claim.reviewed",cid+":"+item["status"],tid); return self.send_json({"claim":item})
    if path=="/api/v1/arbiter/evaluate":
     run=meta_arbiter.create_run(connect,tid,ctx["username"],data.get("candidates"),data.get("mode","comparison"))
     log_event("arbiter.evaluated",run["id"],tid)

@@ -1,4 +1,4 @@
-# UNX2 Ω / LÉVIATHAN Core — Sprint 001–008
+# UNX2 Ω / LÉVIATHAN Core — Sprint 001–009
 
 Local-first supervised control plane for the interconnected digital universe.
 
@@ -18,6 +18,7 @@ Local-first supervised control plane for the interconnected digital universe.
 - Authenticated graph API for entity upsert, relation creation, search, listing and neighborhood retrieval.
 - Provider-neutral deterministic Meta-Arbiter with transparent scoring, risk flags, human-review thresholds and tenant-scoped decision history.
 - Immutable text/Markdown/JSON artifact vault with append-only versions, SHA-256 integrity checks and tenant isolation.
+- PHd Evidence Core: tenant-scoped source registry, claim hashes, provenance links, admin review history, contradiction flags and verified artifact/graph references.
 
 ## Local setup
 Requires Python 3.11+.
@@ -66,9 +67,9 @@ The gateway validates the signed token and server-side membership, then subscrib
 ## API outline
 - `GET /health`
 - `GET /api/v1/overview`, `/worlds`, `/events`, `/bus`, `/bus/status`
-- `GET /api/v1/approvals`, `/memory`, `/agents`, `/missions`, `/identity`, `/providers`, `/graph/entities`, `/graph/relations`, `/graph/neighborhood/{entity_id}`, `/arbiter/runs`, `/arbiter/runs/{id}`, `/artifacts`, `/artifacts/{id}`, `/artifacts/verify/{id}`
+- `GET /api/v1/approvals`, `/memory`, `/agents`, `/missions`, `/identity`, `/providers`, `/graph/entities`, `/graph/relations`, `/graph/neighborhood/{entity_id}`, `/arbiter/runs`, `/arbiter/runs/{id}`, `/artifacts`, `/artifacts/{id}`, `/artifacts/verify/{id}`, `/evidence/sources`, `/evidence/claims`, `/evidence/claims/{id}`
 - `POST /api/v1/auth/login`
-- `POST /api/v1/events`, `/memory`, `/agents`, `/missions`, `/ooda/proposals`, `/graph/entities`, `/graph/relations`, `/arbiter/evaluate`, `/artifacts`
+- `POST /api/v1/events`, `/memory`, `/agents`, `/missions`, `/ooda/proposals`, `/graph/entities`, `/graph/relations`, `/arbiter/evaluate`, `/artifacts`, `/evidence/sources`, `/evidence/claims`, `/evidence/links`, `/evidence/claims/{id}/review`
 - `POST /api/v1/approvals/{id}/decision`
 
 All API data paths require authentication and organization membership, except the login endpoint. World registry and provider status are platform metadata, not tenant-owned records.
@@ -122,6 +123,15 @@ Example:
   "metadata": {"project":"UNX2","classification":"internal"}
 }
 ```
+
+## PHd EVIDENCE CORE Ω — provenance and human validation
+
+- `POST /api/v1/evidence/sources` registers a source with its type, title, locator, publisher, publication date, access date, source class (`primary`, `secondary`, `tertiary`, `unknown`) and user-declared reliability label. Reliability is metadata, not an objective score.
+- `POST /api/v1/evidence/claims` creates a claim with a SHA-256 fingerprint. Claims start `unverified`.
+- `POST /api/v1/evidence/links` links claims to sources as `supports`, `contradicts` or `context`; optional artifact and graph entity IDs are verified within the same tenant. Mixed support/contradiction links flag `review_required`, never an automatic truth verdict.
+- `GET /api/v1/evidence/sources`, `GET /api/v1/evidence/claims` and `GET /api/v1/evidence/claims/{id}` return tenant-scoped provenance and review history.
+- `POST /api/v1/evidence/claims/{id}/review` is admin-only and appends reviewer, rationale and status transition (`verified`, `contradicted`, `revoked`, `unverified`). Verification/contradiction requires a linked source.
+- Checks are deterministic and local. No model interprets sources, checks external URLs, proves source quality or establishes scientific truth. Human review remains mandatory.
 
 ## Operational truth and safety limits
 - Redis Streams is optional and is not active unless `UNX2_REDIS_URL` is configured.
