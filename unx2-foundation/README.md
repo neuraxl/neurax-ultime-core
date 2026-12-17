@@ -1,4 +1,4 @@
-# UNX2 Ω / LÉVIATHAN Core — Sprint 001–005
+# UNX2 Ω / LÉVIATHAN Core — Sprint 001–006
 
 Local-first supervised control plane for the interconnected digital universe.
 
@@ -14,6 +14,8 @@ Local-first supervised control plane for the interconnected digital universe.
 - Standalone retry worker with exponential backoff and dead-letter status after 12 failed attempts.
 - Tenant-scoped outbox telemetry, including pending, delivered, dead-letter and oldest pending timestamp.
 - Optional WebSocket gateway that authenticates the first message and verifies organization membership before subscribing.
+- Deterministic knowledge graph with tenant-isolated entities, typed relations, evidence/source provenance and one-hop neighborhood lookup.
+- Authenticated graph API for entity upsert, relation creation, search, listing and neighborhood retrieval.
 
 ## Local setup
 Requires Python 3.11+.
@@ -62,19 +64,36 @@ The gateway validates the signed token and server-side membership, then subscrib
 ## API outline
 - `GET /health`
 - `GET /api/v1/overview`, `/worlds`, `/events`, `/bus`, `/bus/status`
-- `GET /api/v1/approvals`, `/memory`, `/agents`, `/missions`, `/identity`, `/providers`
+- `GET /api/v1/approvals`, `/memory`, `/agents`, `/missions`, `/identity`, `/providers`, `/graph/entities`, `/graph/relations`, `/graph/neighborhood/{entity_id}`
 - `POST /api/v1/auth/login`
-- `POST /api/v1/events`, `/memory`, `/agents`, `/missions`, `/ooda/proposals`
+- `POST /api/v1/events`, `/memory`, `/agents`, `/missions`, `/ooda/proposals`, `/graph/entities`, `/graph/relations`
 - `POST /api/v1/approvals/{id}/decision`
 
 All API data paths require authentication and organization membership, except the login endpoint. World registry and provider status are platform metadata, not tenant-owned records.
 
+
+## Knowledge Graph API
+
+Create or update an entity with `POST /api/v1/graph/entities`:
+
+```json
+{
+  "entity_type": "project",
+  "name": "LÉVIATHAN",
+  "description": "Universal orchestration core",
+  "properties": {"version": "Ω"},
+  "source": "architecture-record"
+}
+```
+
+Create a typed relation with `POST /api/v1/graph/relations` using `source_entity_id`, `relation_type`, `target_entity_id`, optional `evidence` and `source`. Entity names are normalized for case and whitespace within each tenant. Cross-tenant endpoints are rejected. `GET /api/v1/graph/entities?q=...` searches the current tenant; neighborhood lookup returns the selected entity and its directly connected entities. No automatic AI extraction is performed.
+
 ## Operational truth and safety limits
 - Redis Streams is optional and is not active unless `UNX2_REDIS_URL` is configured.
 - WebSocket gateway is a separate optional process, not automatically started by the HTTP API.
-- SQLite remains the local source of truth. There is no distributed database or Neo4j graph memory in this sprint.
+- SQLite remains the graph source of truth in this sprint. The graph schema and API are implemented, but no Neo4j server or synchronization adapter is connected yet.
 - No GPT, Claude or Gemini provider is configured; external AI calls remain disabled.
 - Agent registry is metadata only. Missions are not executed; approval changes state only.
 - The WebSocket gateway currently supports authenticated one-way event delivery, not client commands. Redis Streams retention is capped per tenant stream; replay from the beginning and consumer-group acknowledgement are not yet implemented.
 
-This is a development foundation, not production-ready. Before public deployment: managed identity/OIDC, TLS/WSS, rate limits, hardened secrets and rotation, background retry worker, Redis ACL/TLS, monitoring, backup/restore drills, threat model and independent penetration testing.
+This is a development foundation, not production-ready. Before public deployment: managed identity/OIDC, TLS/WSS, rate limits, hardened secrets and rotation, Redis ACL/TLS, monitoring, backup/restore drills, threat model and independent penetration testing.
