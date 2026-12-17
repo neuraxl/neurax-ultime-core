@@ -30,6 +30,7 @@ def bootstrap_admin(connect, username, password):
     with connect() as db:
         if db.execute("SELECT 1 FROM auth_users WHERE username=?",(username,)).fetchone(): return False
         db.execute("INSERT INTO auth_users(username,password_hash,role) VALUES(?,?,?)",(username,hash_password(password),"admin"))
+        db.execute("INSERT OR IGNORE INTO tenant_memberships(username,tenant_id,role) VALUES(?,?,?)",(username,"tenant-default","admin"))
     return True
 
 def authenticate(connect, username, password):
