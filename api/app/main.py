@@ -4,6 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from .pil import prepare_pil_envelope
+from .meta_arbiter import MetaArbiter, ProviderUnavailable
 
 from fastapi import FastAPI, HTTPException
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -21,6 +22,7 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+meta_arbiter = MetaArbiter()  # Host registers authenticated provider adapters at startup.
 engine = create_async_engine(settings.database_url, pool_pre_ping=True)
 redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
 
@@ -88,8 +90,9 @@ async def pil_status() -> dict[str, Any]:
         "module": "PIL_OMEGA",
         "enabled": settings.pil_enabled,
         "profiles": ["phd", "no_ai", "red_team", "artifact", "ooda"],
-        "provider_connected": False,
-        "execution_status": "prompt_composition_only",
+        "provider_connected": meta_arbiter.status["ready"],
+        "meta_arbiter": meta_arbiter.status,
+        "execution_status": "provider_ready" if meta_arbiter.status["ready"] else "prompt_composition_only",
     }
 
 
@@ -106,3 +109,34 @@ async def pil_prepare(request: PILPrepareRequest) -> dict[str, Any]:
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+
+@app.post("/api/v1/pil/execute", tags=["pil"])
+async def pil_execute(request: PILPrepareRequest) -> dict[str, Any]:
+    """Prepare and dispatch a PIL task; returns 503 until a provider adapter is registered."""
+    if not settings.pil_enabled:
+        raise HTTPException(status_code=503, detail="PIL Omega is disabled by configuration.")
+    try:
+        envelope = prepare_pil_envelope(
+            task=request.task,
+            mode=request.mode,
+            requested=request.profiles,
+            output_format=request.output_format,
+        )
+        candidates = await meta_arbiter.generate_candidates(
+            task=envelope["task"],
+            system_instructions=envelope["system_instructions"],
+        )
+        return {
+            "module": envelope["module"],
+            "profiles": envelope["profiles"],
+            **meta_arbiter.synthesize(candidates),
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ProviderUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={"status": "provider_unavailable", "message": str(exc)},
+        ) from exc
