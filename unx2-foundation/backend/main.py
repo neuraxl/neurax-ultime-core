@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 import runtime_core
+import security_core
 
 ROOT=Path(__file__).resolve().parents[1]
 DB_PATH=Path(os.getenv("UNX2_DB_PATH",ROOT/"data"/"unx2.db"))
@@ -39,6 +40,8 @@ def init_db():
   CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY,title TEXT NOT NULL,detail TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,decided_at TEXT);
   """)
   runtime_core.init_schema(db)
+  security_core.init_auth_schema(db)
+  security_core.bootstrap_admin(connect, os.getenv('UNX2_BOOTSTRAP_USER'), os.getenv('UNX2_BOOTSTRAP_PASSWORD'))
   for world in WORLDS: db.execute("INSERT OR IGNORE INTO worlds VALUES(?,?,?,?)",world)
   db.execute("INSERT OR IGNORE INTO events VALUES(?,?,?,?)",("evt-foundation","system","UNX2 Ω Foundation initialized",now()))
 
@@ -77,6 +80,12 @@ class Handler(BaseHTTPRequestHandler):
   length=int(self.headers.get("Content-Length","0"))
   if length>12000: raise ValueError("request_too_large")
   return json.loads(self.rfile.read(length) or b"{}")
+ def authorized(self, write=False, admin=False):
+  user=security_core.verify_bearer(self.headers.get('Authorization',''), os.getenv('UNX2_AUTH_SECRET',''))
+  if not user: return None
+  if admin and user['role']!='admin': return None
+  if write and user['role'] not in ('admin','operator'): return None
+  return user
  def do_GET(self):
   path=urlparse(self.path).path
   if path in ("/","/index.html"):
@@ -85,6 +94,8 @@ class Handler(BaseHTTPRequestHandler):
    self.send_header("Content-Length",str(len(data))); self.end_headers(); self.wfile.write(data); return
   if path=="/health":
    return self.send_json({"status":"ok","service":"UNX2 Ω / LÉVIATHAN Core","mode":"local-first","external_ai_calls":False,"phase":"SPRINT_002"})
+  if path.startswith("/api/v1/") and not self.authorized():
+   return self.send_json({"error":"authentication_required"},401)
   if path=="/api/v1/overview":
    return self.send_json({"platform":"UNX2 Ω","phase":"LEVIATHAN_CORE","pillars":PILLARS,"worlds":rows("SELECT * FROM worlds ORDER BY name"),
     "pending_approvals":len(rows("SELECT id FROM approvals WHERE status='pending'")),"agents":len(runtime_core.list_agents(connect)),
@@ -97,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
   if path=="/api/v1/memory": return self.send_json({"items":runtime_core.list_memory(connect)})
   if path=="/api/v1/agents": return self.send_json({"items":runtime_core.list_agents(connect)})
   if path=="/api/v1/missions": return self.send_json({"items":runtime_core.list_missions(connect)})
-  if path=="/api/v1/identity": return self.send_json({"mode":"local-development","authentication":"not-configured","warning":"Loopback development only; do not expose publicly."})
+  if path=="/api/v1/identity": return self.send_json({"mode":"authenticated-local","authentication":"bearer-token","tenant_isolation":"not_implemented","warning":"Configure TLS and tenant isolation before public exposure."})
   if path=="/api/v1/providers":
    return self.send_json({"providers":[{"id":"openai","status":"not_configured"},{"id":"anthropic","status":"not_configured"},{"id":"google","status":"not_configured"}],"external_calls_enabled":False})
   return self.send_json({"error":"not_found"},404)
@@ -105,6 +116,12 @@ class Handler(BaseHTTPRequestHandler):
   path=urlparse(self.path).path
   try:
    data=self.body_json()
+   if path=='/api/v1/auth/login':
+    user=security_core.authenticate(connect,data.get('username',''),data.get('password',''))
+    if not user: return self.send_json({'error':'invalid_credentials'},401)
+    return self.send_json({'access_token':security_core.issue_token(user,os.getenv('UNX2_AUTH_SECRET','')),'token_type':'Bearer','expires_in':28800,'user':user})
+   if path.startswith('/api/v1/') and not self.authorized(write=True,admin=path.endswith('/decision')):
+    return self.send_json({'error':'insufficient_permissions_or_authentication'},403)
    if path=="/api/v1/events":
     message=data.get("message","")
     if not isinstance(message,str) or not message.strip(): return self.send_json({"error":"message_required"},400)
