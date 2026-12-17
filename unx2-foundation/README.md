@@ -1,4 +1,4 @@
-# UNX2 Ω / LÉVIATHAN Core — Sprint 001–007
+# UNX2 Ω / LÉVIATHAN Core — Sprint 001–008
 
 Local-first supervised control plane for the interconnected digital universe.
 
@@ -17,6 +17,7 @@ Local-first supervised control plane for the interconnected digital universe.
 - Deterministic knowledge graph with tenant-isolated entities, typed relations, evidence/source provenance and one-hop neighborhood lookup.
 - Authenticated graph API for entity upsert, relation creation, search, listing and neighborhood retrieval.
 - Provider-neutral deterministic Meta-Arbiter with transparent scoring, risk flags, human-review thresholds and tenant-scoped decision history.
+- Immutable text/Markdown/JSON artifact vault with append-only versions, SHA-256 integrity checks and tenant isolation.
 
 ## Local setup
 Requires Python 3.11+.
@@ -65,9 +66,9 @@ The gateway validates the signed token and server-side membership, then subscrib
 ## API outline
 - `GET /health`
 - `GET /api/v1/overview`, `/worlds`, `/events`, `/bus`, `/bus/status`
-- `GET /api/v1/approvals`, `/memory`, `/agents`, `/missions`, `/identity`, `/providers`, `/graph/entities`, `/graph/relations`, `/graph/neighborhood/{entity_id}`, `/arbiter/runs`, `/arbiter/runs/{id}`
+- `GET /api/v1/approvals`, `/memory`, `/agents`, `/missions`, `/identity`, `/providers`, `/graph/entities`, `/graph/relations`, `/graph/neighborhood/{entity_id}`, `/arbiter/runs`, `/arbiter/runs/{id}`, `/artifacts`, `/artifacts/{id}`, `/artifacts/verify/{id}`
 - `POST /api/v1/auth/login`
-- `POST /api/v1/events`, `/memory`, `/agents`, `/missions`, `/ooda/proposals`, `/graph/entities`, `/graph/relations`, `/arbiter/evaluate`
+- `POST /api/v1/events`, `/memory`, `/agents`, `/missions`, `/ooda/proposals`, `/graph/entities`, `/graph/relations`, `/arbiter/evaluate`, `/artifacts`
 - `POST /api/v1/approvals/{id}/decision`
 
 All API data paths require authentication and organization membership, except the login endpoint. World registry and provider status are platform metadata, not tenant-owned records.
@@ -104,6 +105,21 @@ Example request:
     {"source":"model-a","answer":"Candidate response A","evidence":["source-1","source-2"],"completeness":0.9,"risk_flags":[]},
     {"source":"model-b","answer":"Candidate response B","evidence":["source-3"],"completeness":0.7,"risk_flags":["unverified-claim"]}
   ]
+}
+```
+
+
+## ARTIFACT VAULT Ω — versioned deliverables
+
+`POST /api/v1/artifacts` stores a text, Markdown or JSON artifact (maximum 8,000 UTF-8 bytes) with caller identity, metadata, creation time and SHA-256 digest. Reusing the same name creates the next immutable version; earlier versions remain retrievable by ID. `GET /api/v1/artifacts` lists the current tenant's artifact metadata, `GET /api/v1/artifacts/{id}` retrieves content and checks its digest, and `GET /api/v1/artifacts/verify/{id}` returns the integrity result. All access is tenant-scoped. This is a SQLite-backed text artifact vault, not a binary object store or external backup service.
+
+Example:
+```json
+{
+  "name": "architecture.md",
+  "format": "markdown",
+  "content": "# LÉVIATHAN Ω\\nSprint 008 deliverable",
+  "metadata": {"project":"UNX2","classification":"internal"}
 }
 ```
 
