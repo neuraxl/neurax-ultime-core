@@ -10,7 +10,9 @@ Local-first supervised control plane for the interconnected digital universe.
 - Tenant-scoped reads and writes for events, approvals, memory, agents, missions and bus events.
 - Cross-tenant membership, memory and approval-isolation tests.
 - Durable tenant-aware SQLite outbox for event delivery.
-- Optional Redis Streams transport with per-tenant stream keys.
+- Optional Redis Streams transport with per-tenant stream keys and a durable SQLite outbox.
+- Standalone retry worker with exponential backoff and dead-letter status after 12 failed attempts.
+- Tenant-scoped outbox telemetry, including pending, delivered, dead-letter and oldest pending timestamp.
 - Optional WebSocket gateway that authenticates the first message and verifies organization membership before subscribing.
 
 ## Local setup
@@ -20,7 +22,7 @@ cd unx2-foundation
 python -m unittest discover -s backend -v
 python backend/main.py
 ```
-Open http://127.0.0.1:8088.
+Open http://127.0.0.1:8088. In a second process, start the outbox worker when Redis is configured: `python backend/outbox_worker.py`.
 
 Configure local identity before first startup:
 ```bash
@@ -39,7 +41,7 @@ pip install -r requirements-optional.txt
 export UNX2_REDIS_URL=redis://127.0.0.1:6379/0
 python backend/main.py
 ```
-Events are dispatched to `unx2:tenant:<tenant_id>:events`. The dispatcher records delivery only after Redis accepts the stream entry. Failed sends remain pending for a later retry. This first version attempts dispatch when publishing and does not yet include a dedicated background retry worker, consumer groups, replay tooling or dead-letter queue.
+Events are persisted to the SQLite outbox by the API and dispatched by a separate worker to `unx2:tenant:<tenant_id>:events`. The worker records delivery only after Redis accepts the stream entry. Failed sends use exponential backoff (capped at five minutes); after 12 failures they move to a dead-letter state for operator review. The API request path never waits for Redis.
 
 Authenticated API:
 - `GET /api/v1/bus` — current organization's durable event history.
@@ -73,6 +75,6 @@ All API data paths require authentication and organization membership, except th
 - SQLite remains the local source of truth. There is no distributed database or Neo4j graph memory in this sprint.
 - No GPT, Claude or Gemini provider is configured; external AI calls remain disabled.
 - Agent registry is metadata only. Missions are not executed; approval changes state only.
-- The WebSocket gateway currently supports authenticated one-way event delivery, not client commands.
+- The WebSocket gateway currently supports authenticated one-way event delivery, not client commands. Redis Streams retention is capped per tenant stream; replay from the beginning and consumer-group acknowledgement are not yet implemented.
 
 This is a development foundation, not production-ready. Before public deployment: managed identity/OIDC, TLS/WSS, rate limits, hardened secrets and rotation, background retry worker, Redis ACL/TLS, monitoring, backup/restore drills, threat model and independent penetration testing.
