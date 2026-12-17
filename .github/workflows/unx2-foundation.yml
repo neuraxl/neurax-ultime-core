@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile
-        run: python -m py_compile unx2-foundation/backend/main.py unx2-foundation/backend/runtime_core.py unx2-foundation/backend/security_core.py unx2-foundation/backend/tenant_core.py unx2-foundation/backend/test_tenant_api.py unx2-foundation/backend/neural_bus.py unx2-foundation/backend/websocket_gateway.py unx2-foundation/backend/test_neural_bus.py
+        run: python -m py_compile unx2-foundation/backend/main.py unx2-foundation/backend/runtime_core.py unx2-foundation/backend/security_core.py unx2-foundation/backend/tenant_core.py unx2-foundation/backend/test_tenant_api.py unx2-foundation/backend/neural_bus.py unx2-foundation/backend/websocket_gateway.py unx2-foundation/backend/outbox_worker.py unx2-foundation/backend/test_neural_bus.py
       - name: Unit tests
         working-directory: unx2-foundation
         run: python -m unittest discover -s backend -v
