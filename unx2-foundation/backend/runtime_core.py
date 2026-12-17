@@ -33,7 +33,7 @@ def list_memory(connect, namespace=None, tenant_id="tenant-default"):
         if namespace:
             rows=db.execute("SELECT * FROM memory WHERE namespace=? AND tenant_id=? ORDER BY created_at DESC LIMIT 100",(namespace,tenant_id)).fetchall()
         else:
-            rows=db.execute("undefined").fetchall()
+            rows=db.execute("SELECT * FROM memory WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100",(tenant_id,)).fetchall()
     return [{"id":r["id"],"namespace":r["namespace"],"content":r["content"],"tags":json.loads(r["tags_json"]),"created_at":r["created_at"],"tenant_id":r["tenant_id"]} for r in rows]
 
 def register_agent(connect,name,role="worker",tenant_id="tenant-default"):
