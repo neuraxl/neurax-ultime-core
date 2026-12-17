@@ -1,4 +1,4 @@
-"""UNX2 tenant schema migration primitives. Data access enforcement is added in the next integration step."""
+"""UNX2 organization registry, membership checks and tenant-scoped query helpers."""
 import sqlite3
 
 TENANT_TABLES=("events","approvals","memory","agents","missions","bus_events")
