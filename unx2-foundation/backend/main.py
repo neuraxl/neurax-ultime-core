@@ -1,13 +1,11 @@
-"""UNX2 Ω / LÉVIATHAN Core — local-first supervised control plane."""
+"""UNX2 Ω / LÉVIATHAN Core — tenant-scoped local-first control plane."""
 from __future__ import annotations
 import json, os, sqlite3, uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
-import runtime_core
-import security_core
-import tenant_core
+import runtime_core, security_core, tenant_core
 
 ROOT=Path(__file__).resolve().parents[1]
 DB_PATH=Path(os.getenv("UNX2_DB_PATH",ROOT/"data"/"unx2.db"))
@@ -43,36 +41,36 @@ def init_db():
   runtime_core.init_schema(db)
   security_core.init_auth_schema(db)
   tenant_core.init_tenant_schema(db)
-  security_core.bootstrap_admin(connect, os.getenv('UNX2_BOOTSTRAP_USER'), os.getenv('UNX2_BOOTSTRAP_PASSWORD'))
+  security_core.bootstrap_admin(connect,os.getenv("UNX2_BOOTSTRAP_USER"),os.getenv("UNX2_BOOTSTRAP_PASSWORD"))
   for world in WORLDS: db.execute("INSERT OR IGNORE INTO worlds VALUES(?,?,?,?)",world)
-  db.execute("INSERT OR IGNORE INTO events(id,kind,message,created_at) VALUES(?,?,?,?)",("evt-foundation","system","UNX2 Ω Foundation initialized",now()))
+  db.execute("INSERT OR IGNORE INTO events(id,kind,message,created_at,tenant_id) VALUES(?,?,?,?,?)",("evt-foundation","system","UNX2 Ω Foundation initialized",now(),tenant_core.DEFAULT_TENANT))
 
 def rows(sql,params=()):
  with connect() as db: return [dict(r) for r in db.execute(sql,params).fetchall()]
 
-def log_event(kind,message):
- item={"id":"evt-"+uuid.uuid4().hex[:12],"kind":str(kind)[:100],"message":str(message)[:500],"created_at":now()}
- with connect() as db: db.execute("INSERT INTO events(id,kind,message,created_at) VALUES(?,?,?,?)",(item["id"],item["kind"],item["message"],item["created_at"]))
- runtime_core.publish(connect,item["kind"],item["message"],source="control-plane")
+def log_event(kind,message,tenant_id):
+ item={"id":"evt-"+uuid.uuid4().hex[:12],"kind":str(kind)[:100],"message":str(message)[:500],"created_at":now(),"tenant_id":tenant_id}
+ with connect() as db: db.execute("INSERT INTO events(id,kind,message,created_at,tenant_id) VALUES(?,?,?,?,?)",(item["id"],item["kind"],item["message"],item["created_at"],tenant_id))
+ runtime_core.publish(connect,item["kind"],item["message"],source="control-plane",tenant_id=tenant_id)
  return item
 
-def propose(title,detail):
+def propose(title,detail,tenant_id):
  aid="apr-"+uuid.uuid4().hex[:12]
- with connect() as db: db.execute("INSERT INTO approvals(id,title,detail,status,created_at,decided_at) VALUES(?,?,?,?,?,NULL)",(aid,title[:160],detail[:1000],"pending",now()))
- log_event("ooda.proposal","Approval required: "+title)
- return rows("SELECT * FROM approvals WHERE id=?",(aid,))[0]
+ with connect() as db: db.execute("INSERT INTO approvals(id,title,detail,status,created_at,decided_at,tenant_id) VALUES(?,?,?,?,?,NULL,?)",(aid,title[:160],detail[:1000],"pending",now(),tenant_id))
+ log_event("ooda.proposal","Approval required: "+title,tenant_id)
+ return rows("SELECT * FROM approvals WHERE id=? AND tenant_id=?",(aid,tenant_id))[0]
 
-def decide(approval_id,decision):
+def decide(approval_id,decision,tenant_id):
  if decision not in ("approved","rejected"): raise ValueError("Decision must be approved or rejected")
  with connect() as db:
-  cur=db.execute("UPDATE approvals SET status=?,decided_at=? WHERE id=? AND status='pending'",(decision,now(),approval_id))
+  cur=db.execute("UPDATE approvals SET status=?,decided_at=? WHERE id=? AND tenant_id=? AND status='pending'",(decision,now(),approval_id,tenant_id))
   if cur.rowcount!=1: return None
-  db.execute("UPDATE missions SET status=? WHERE approval_id=? AND status='awaiting_approval'",("approved_for_supervised_execution" if decision=="approved" else "rejected",approval_id))
- log_event("approval."+decision,approval_id+" "+decision)
- return rows("SELECT * FROM approvals WHERE id=?",(approval_id,))[0]
+  db.execute("UPDATE missions SET status=? WHERE approval_id=? AND tenant_id=? AND status='awaiting_approval'",("approved_for_supervised_execution" if decision=="approved" else "rejected",approval_id,tenant_id))
+ log_event("approval."+decision,approval_id+" "+decision,tenant_id)
+ return rows("SELECT * FROM approvals WHERE id=? AND tenant_id=?",(approval_id,tenant_id))[0]
 
 class Handler(BaseHTTPRequestHandler):
- server_version="UNX2-Foundation/0.2"
+ server_version="UNX2-Foundation/0.3"
  def send_json(self,payload,status=200):
   body=json.dumps(payload,ensure_ascii=False).encode()
   self.send_response(status); self.send_header("Content-Type","application/json; charset=utf-8")
@@ -82,78 +80,89 @@ class Handler(BaseHTTPRequestHandler):
   length=int(self.headers.get("Content-Length","0"))
   if length>12000: raise ValueError("request_too_large")
   return json.loads(self.rfile.read(length) or b"{}")
- def authorized(self, write=False, admin=False):
-  user=security_core.verify_bearer(self.headers.get('Authorization',''), os.getenv('UNX2_AUTH_SECRET',''))
+ def authorized(self,write=False,admin=False):
+  user=security_core.verify_bearer(self.headers.get("Authorization",""),os.getenv("UNX2_AUTH_SECRET",""))
   if not user: return None
-  if admin and user['role']!='admin': return None
-  if write and user['role'] not in ('admin','operator'): return None
-  return user
+  with connect() as db:
+   memberships=tenant_core.user_tenants(db,user["username"])
+   requested=self.headers.get("X-UNX2-Tenant")
+   if requested:
+    tenant_id=requested
+   elif len(memberships)==1:
+    tenant_id=memberships[0]["tenant_id"]
+   else:
+    return None
+   try: role=tenant_core.require_membership(db,user["username"],tenant_id)
+   except PermissionError: return None
+  if role not in ("admin","operator","reader"): return None
+  if write and role not in ("admin","operator"): return None
+  if admin and role!="admin": return None
+  return {"username":user["username"],"tenant_id":tenant_id,"role":role}
  def do_GET(self):
   path=urlparse(self.path).path
   if path in ("/","/index.html"):
    data=(WEB_ROOT/"index.html").read_bytes()
-   self.send_response(200); self.send_header("Content-Type","text/html; charset=utf-8")
-   self.send_header("Content-Length",str(len(data))); self.end_headers(); self.wfile.write(data); return
-  if path=="/health":
-   return self.send_json({"status":"ok","service":"UNX2 Ω / LÉVIATHAN Core","mode":"local-first","external_ai_calls":False,"phase":"SPRINT_002"})
-  if path.startswith("/api/v1/") and not self.authorized():
-   return self.send_json({"error":"authentication_required"},401)
+   self.send_response(200); self.send_header("Content-Type","text/html; charset=utf-8"); self.send_header("Content-Length",str(len(data))); self.end_headers(); self.wfile.write(data); return
+  if path=="/health": return self.send_json({"status":"ok","service":"UNX2 Ω / LÉVIATHAN Core","mode":"local-first","external_ai_calls":False,"phase":"SPRINT_004"})
+  if not path.startswith("/api/v1/"): return self.send_json({"error":"not_found"},404)
+  ctx=self.authorized()
+  if not ctx: return self.send_json({"error":"authentication_or_tenant_membership_required"},401)
+  tid=ctx["tenant_id"]
   if path=="/api/v1/overview":
-   return self.send_json({"platform":"UNX2 Ω","phase":"LEVIATHAN_CORE","pillars":PILLARS,"worlds":rows("SELECT * FROM worlds ORDER BY name"),
-    "pending_approvals":len(rows("SELECT id FROM approvals WHERE status='pending'")),"agents":len(runtime_core.list_agents(connect)),
-    "missions":len(runtime_core.list_missions(connect)),"memory_records":len(runtime_core.list_memory(connect)),
-    "recent_events":rows("SELECT * FROM events ORDER BY created_at DESC LIMIT 12")})
+   with connect() as db:
+    counts={table:db.execute("SELECT COUNT(*) FROM "+table+" WHERE tenant_id=?",(tid,)).fetchone()[0] for table in ("approvals","events","agents","missions","memory")}
+   return self.send_json({"platform":"UNX2 Ω","phase":"LEVIATHAN_CORE","tenant_id":tid,"pillars":PILLARS,"worlds":rows("SELECT * FROM worlds ORDER BY name"),"pending_approvals":rows("SELECT id FROM approvals WHERE tenant_id=? AND status='pending'",(tid,)).__len__(),"agents":counts["agents"],"missions":counts["missions"],"memory_records":counts["memory"],"recent_events":rows("SELECT * FROM events WHERE tenant_id=? ORDER BY created_at DESC LIMIT 12",(tid,))})
   if path=="/api/v1/worlds": return self.send_json({"items":rows("SELECT * FROM worlds ORDER BY name")})
-  if path=="/api/v1/events": return self.send_json({"items":rows("SELECT * FROM events ORDER BY created_at DESC LIMIT 100")})
-  if path=="/api/v1/bus": return self.send_json({"items":runtime_core.list_bus_events(connect)})
-  if path=="/api/v1/approvals": return self.send_json({"items":rows("SELECT * FROM approvals ORDER BY created_at DESC LIMIT 100")})
-  if path=="/api/v1/memory": return self.send_json({"items":runtime_core.list_memory(connect)})
-  if path=="/api/v1/agents": return self.send_json({"items":runtime_core.list_agents(connect)})
-  if path=="/api/v1/missions": return self.send_json({"items":runtime_core.list_missions(connect)})
-  if path=="/api/v1/identity": return self.send_json({"mode":"authenticated-local","authentication":"bearer-token","tenant_isolation":"not_implemented","warning":"Configure TLS and tenant isolation before public exposure."})
-  if path=="/api/v1/providers":
-   return self.send_json({"providers":[{"id":"openai","status":"not_configured"},{"id":"anthropic","status":"not_configured"},{"id":"google","status":"not_configured"}],"external_calls_enabled":False})
+  if path=="/api/v1/events": return self.send_json({"items":rows("SELECT * FROM events WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100",(tid,))})
+  if path=="/api/v1/bus": return self.send_json({"items":runtime_core.list_bus_events(connect,tenant_id=tid)})
+  if path=="/api/v1/approvals": return self.send_json({"items":rows("SELECT * FROM approvals WHERE tenant_id=? ORDER BY created_at DESC LIMIT 100",(tid,))})
+  if path=="/api/v1/memory": return self.send_json({"items":runtime_core.list_memory(connect,tenant_id=tid)})
+  if path=="/api/v1/agents": return self.send_json({"items":runtime_core.list_agents(connect,tid)})
+  if path=="/api/v1/missions": return self.send_json({"items":runtime_core.list_missions(connect,tid)})
+  if path=="/api/v1/identity": return self.send_json({"mode":"authenticated-local","authentication":"bearer-token","tenant_isolation":"enforced-per-membership","tenant_id":tid,"role":ctx["role"]})
+  if path=="/api/v1/providers": return self.send_json({"providers":[{"id":"openai","status":"not_configured"},{"id":"anthropic","status":"not_configured"},{"id":"google","status":"not_configured"}],"external_calls_enabled":False})
   return self.send_json({"error":"not_found"},404)
  def do_POST(self):
   path=urlparse(self.path).path
   try:
    data=self.body_json()
-   if path=='/api/v1/auth/login':
-    user=security_core.authenticate(connect,data.get('username',''),data.get('password',''))
-    if not user: return self.send_json({'error':'invalid_credentials'},401)
-    return self.send_json({'access_token':security_core.issue_token(user,os.getenv('UNX2_AUTH_SECRET','')),'token_type':'Bearer','expires_in':28800,'user':user})
-   if path.startswith('/api/v1/') and not self.authorized(write=True,admin=path.endswith('/decision')):
-    return self.send_json({'error':'insufficient_permissions_or_authentication'},403)
+   if path=="/api/v1/auth/login":
+    user=security_core.authenticate(connect,data.get("username",""),data.get("password",""))
+    if not user: return self.send_json({"error":"invalid_credentials"},401)
+    return self.send_json({"access_token":security_core.issue_token(user,os.getenv("UNX2_AUTH_SECRET","")),"token_type":"Bearer","expires_in":28800,"user":user})
+   if not path.startswith("/api/v1/"): return self.send_json({"error":"not_found"},404)
+   admin=path.endswith("/decision")
+   ctx=self.authorized(write=True,admin=admin)
+   if not ctx: return self.send_json({"error":"authentication_tenant_or_role_denied"},403)
+   tid=ctx["tenant_id"]
    if path=="/api/v1/events":
     message=data.get("message","")
     if not isinstance(message,str) or not message.strip(): return self.send_json({"error":"message_required"},400)
-    return self.send_json({"event":log_event(data.get("kind","user"),message)},201)
+    return self.send_json({"event":log_event(data.get("kind","user"),message,tid)},201)
    if path=="/api/v1/memory":
     content=data.get("content","")
     if not isinstance(content,str) or not content.strip(): return self.send_json({"error":"content_required"},400)
-    item=runtime_core.store_memory(connect,content,data.get("namespace","shared"),data.get("tags",[]))
-    log_event("memory.created",item["id"]); return self.send_json({"memory":item},201)
+    item=runtime_core.store_memory(connect,content,data.get("namespace","shared"),data.get("tags",[]),tenant_id=tid)
+    log_event("memory.created",item["id"],tid); return self.send_json({"memory":item},201)
    if path=="/api/v1/agents":
     name=data.get("name","")
     if not isinstance(name,str) or not name.strip(): return self.send_json({"error":"name_required"},400)
-    item=runtime_core.register_agent(connect,name,data.get("role","worker"))
-    log_event("agent.registered",item["id"]); return self.send_json({"agent":item},201)
+    item=runtime_core.register_agent(connect,name,data.get("role","worker"),tenant_id=tid)
+    log_event("agent.registered",item["id"],tid); return self.send_json({"agent":item},201)
    if path=="/api/v1/missions":
     title,objective=data.get("title",""),data.get("objective","")
-    if not isinstance(title,str) or not title.strip() or not isinstance(objective,str) or not objective.strip():
-     return self.send_json({"error":"title_and_objective_required"},400)
-    mission=runtime_core.create_mission(connect,title,objective)
-    approval=propose("Mission: "+title,"Review before supervised execution: "+objective)
-    runtime_core.attach_approval(connect,mission["id"],approval["id"])
-    return self.send_json({"mission":runtime_core.get_mission(connect,mission["id"]),"approval":approval,"execution":"not_started"},201)
+    if not isinstance(title,str) or not title.strip() or not isinstance(objective,str) or not objective.strip(): return self.send_json({"error":"title_and_objective_required"},400)
+    mission=runtime_core.create_mission(connect,title,objective,tenant_id=tid)
+    approval=propose("Mission: "+title,"Review before supervised execution: "+objective,tid)
+    runtime_core.attach_approval(connect,mission["id"],approval["id"],tenant_id=tid)
+    return self.send_json({"mission":runtime_core.get_mission(connect,mission["id"],tid),"approval":approval,"execution":"not_started"},201)
    if path=="/api/v1/ooda/proposals":
     title,detail=data.get("title",""),data.get("detail","")
-    if not isinstance(title,str) or not title.strip() or not isinstance(detail,str) or not detail.strip():
-     return self.send_json({"error":"title_and_detail_required"},400)
-    return self.send_json({"approval":propose(title,detail),"message":"Human approval required before action."},201)
+    if not isinstance(title,str) or not title.strip() or not isinstance(detail,str) or not detail.strip(): return self.send_json({"error":"title_and_detail_required"},400)
+    return self.send_json({"approval":propose(title,detail,tid),"message":"Human approval required before action."},201)
    if path.startswith("/api/v1/approvals/") and path.endswith("/decision"):
-    item=decide(path.split("/")[-2],data.get("decision"))
-    if item is None: return self.send_json({"error":"approval_not_pending_or_missing"},409)
+    item=decide(path.split("/")[-2],data.get("decision"),tid)
+    if item is None: return self.send_json({"error":"approval_not_pending_or_missing"},404)
     return self.send_json({"approval":item})
   except (ValueError,json.JSONDecodeError,TypeError):
    return self.send_json({"error":"invalid_request"},400)
