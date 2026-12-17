@@ -48,19 +48,19 @@ def init_db():
 def rows(sql,params=()):
  with connect() as db: return [dict(r) for r in db.execute(sql,params).fetchall()]
 
-def log_event(kind,message,tenant_id):
+def log_event(kind,message,tenant_id=tenant_core.DEFAULT_TENANT):
  item={"id":"evt-"+uuid.uuid4().hex[:12],"kind":str(kind)[:100],"message":str(message)[:500],"created_at":now(),"tenant_id":tenant_id}
  with connect() as db: db.execute("INSERT INTO events(id,kind,message,created_at,tenant_id) VALUES(?,?,?,?,?)",(item["id"],item["kind"],item["message"],item["created_at"],tenant_id))
  runtime_core.publish(connect,item["kind"],item["message"],source="control-plane",tenant_id=tenant_id)
  return item
 
-def propose(title,detail,tenant_id):
+def propose(title,detail,tenant_id=tenant_core.DEFAULT_TENANT):
  aid="apr-"+uuid.uuid4().hex[:12]
  with connect() as db: db.execute("INSERT INTO approvals(id,title,detail,status,created_at,decided_at,tenant_id) VALUES(?,?,?,?,?,NULL,?)",(aid,title[:160],detail[:1000],"pending",now(),tenant_id))
  log_event("ooda.proposal","Approval required: "+title,tenant_id)
  return rows("SELECT * FROM approvals WHERE id=? AND tenant_id=?",(aid,tenant_id))[0]
 
-def decide(approval_id,decision,tenant_id):
+def decide(approval_id,decision,tenant_id=tenant_core.DEFAULT_TENANT):
  if decision not in ("approved","rejected"): raise ValueError("Decision must be approved or rejected")
  with connect() as db:
   cur=db.execute("UPDATE approvals SET status=?,decided_at=? WHERE id=? AND tenant_id=? AND status='pending'",(decision,now(),approval_id,tenant_id))
