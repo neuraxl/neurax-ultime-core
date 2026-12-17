@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 import runtime_core
 import security_core
+import tenant_core
 
 ROOT=Path(__file__).resolve().parents[1]
 DB_PATH=Path(os.getenv("UNX2_DB_PATH",ROOT/"data"/"unx2.db"))
@@ -41,6 +42,7 @@ def init_db():
   """)
   runtime_core.init_schema(db)
   security_core.init_auth_schema(db)
+  tenant_core.init_tenant_schema(db)
   security_core.bootstrap_admin(connect, os.getenv('UNX2_BOOTSTRAP_USER'), os.getenv('UNX2_BOOTSTRAP_PASSWORD'))
   for world in WORLDS: db.execute("INSERT OR IGNORE INTO worlds VALUES(?,?,?,?)",world)
   db.execute("INSERT OR IGNORE INTO events VALUES(?,?,?,?)",("evt-foundation","system","UNX2 Ω Foundation initialized",now()))
