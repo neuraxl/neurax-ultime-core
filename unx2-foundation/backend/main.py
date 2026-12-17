@@ -4,7 +4,7 @@ import json, os, sqlite3, uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse\nimport runtime_core
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = Path(os.getenv("UNX2_DB_PATH", ROOT / "data" / "unx2.db"))
@@ -42,7 +42,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,kind TEXT NOT NULL,message TEXT NOT NULL,created_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY,title TEXT NOT NULL,detail TEXT NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,decided_at TEXT);
         """)
-        for world in WORLDS:
+        runtime_core.init_schema(db)\n        for world in WORLDS:
             db.execute("INSERT OR IGNORE INTO worlds VALUES(?,?,?,?)", world)
         db.execute("INSERT OR IGNORE INTO events VALUES(?,?,?,?)",
                    ("evt-foundation","system","UNX2 Ω Foundation initialized",now()))
